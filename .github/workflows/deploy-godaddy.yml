@@ -61,77 +61,60 @@ jobs:
           print("server HEAD:", (d.get("last_update") or {}).get("identifier"))
           PY
 
-      - name: Check the server repository can deploy
+      - name: Make sure the deploy cron job exists
         run: |
-          curl -sS --fail-with-body -G -H "Authorization: cpanel $CPANEL_USER:$CPANEL_TOKEN" \
-            "$API/VersionControl/retrieve" > repos.json
-          python3 - <<'PY'
-          import json, os, sys
-          r = json.load(open("repos.json"))
-          root = os.environ["REPO_ROOT"]
-          repo = next((x for x in (r.get("data") or []) if x.get("repository_root", "").rstrip("/") == root), None)
-          if not repo:
-              print("::error::Repository not found in cPanel:", [x.get("repository_root") for x in r.get("data") or []])
-              sys.exit(1)
-          for k in ("branch", "deployable", "last_update", "last_deployment", "tasks"):
-              print(k, "=", json.dumps(repo.get(k), ensure_ascii=False)[:800])
-          if not repo.get("deployable"):
-              print("::error::cPanel says the repository is not deployable (a file was changed on the server, or .cpanel.yml is missing)")
-              sys.exit(1)
-          PY
+          # cPanel GoDaddy لا يسمح بزر Deploy (deployable=0)، لذلك ينشر Cron كل 5 دقائق عند تغيّر الكود.
+          CMD="/bin/bash $REPO_ROOT/deploy/cron_deploy.sh >/dev/null 2>&1"
+          J="https://${API#https://}"; J="${J%/execute}/json-api/cpanel"
+          curl -sS --fail-with-body -G -H "Authorization: cpanel $CPANEL_USER:$CPANEL_TOKEN" "$J" \
+            --data-urlencode "cpanel_jsonapi_user=$CPANEL_USER" --data-urlencode "cpanel_jsonapi_apiversion=2" \
+            --data-urlencode "cpanel_jsonapi_module=Cron" --data-urlencode "cpanel_jsonapi_func=fetchcron" > cron.json
+          if python3 -c 'import json,sys; d=json.load(open("cron.json"))["cpanelresult"].get("data") or []; sys.exit(0 if any("cron_deploy.sh" in (x.get("command") or "") for x in d) else 1)'; then
+            echo "cron job already there"
+          else
+            curl -sS --fail-with-body -G -H "Authorization: cpanel $CPANEL_USER:$CPANEL_TOKEN" "$J" \
+              --data-urlencode "cpanel_jsonapi_user=$CPANEL_USER" --data-urlencode "cpanel_jsonapi_apiversion=2" \
+              --data-urlencode "cpanel_jsonapi_module=Cron" --data-urlencode "cpanel_jsonapi_func=add_line" \
+              --data-urlencode "command=$CMD" --data-urlencode "minute=*/5" --data-urlencode "hour=*" \
+              --data-urlencode "day=*" --data-urlencode "month=*" --data-urlencode "weekday=*" > add.json
+            echo "add_line: $(cat add.json)"
+            python3 -c 'import json,sys; r=json.load(open("add.json"))["cpanelresult"]; sys.exit(0 if (r.get("event") or {}).get("result")==1 and not r.get("error") else 1)' \
+              || { echo "::error::Could not add the cron job"; exit 1; }
+          fi
 
-      - name: Deploy (migrate, collectstatic, restart)
+      - name: Wait for the server to deploy this commit
         run: |
-          START=$(date +%s)
-          curl -sS --fail-with-body -G -H "Authorization: cpanel $CPANEL_USER:$CPANEL_TOKEN" \
-            "$API/VersionControlDeployment/create" \
-            --data-urlencode "repository_root=$REPO_ROOT" > deploy.json
-          echo "create: $(cat deploy.json)"
-          python3 - <<'PY'
-          import json, sys
-          r = json.load(open("deploy.json"))
-          if r.get("status") != 1:
-              print("::error::Deploy failed:", r.get("errors"))
-              sys.exit(1)
-          PY
-          # ننتظر انتهاء مهمة النشر (حتى 10 دقائق)
-          for i in $(seq 1 60); do
-            sleep 10
-            curl -sS -G -H "Authorization: cpanel $CPANEL_USER:$CPANEL_TOKEN" \
-              "$API/VersionControlDeployment/retrieve" > tasks.json
-            STATE=$(START=$START python3 - <<'PY'
+          # ننتظر حتى يكتب Cron هذا الالتزام في tmp/deployed_sha (حتى 12 دقيقة)
+          for i in $(seq 1 48); do
+            for f in deployed_sha failed_sha; do
+              curl -sS -G -H "Authorization: cpanel $CPANEL_USER:$CPANEL_TOKEN" "$API/Fileman/get_file_content" \
+                --data-urlencode "dir=$REPO_ROOT/tmp" --data-urlencode "file=$f" > "$f.json" || true
+            done
+            DONE=$(python3 - <<'PY'
           import json, os
-          r = json.load(open("tasks.json"))
-          start = int(os.environ["START"]) - 120
-          def ts(v):
+          head = os.environ["GITHUB_SHA"]
+          def read(f):
               try:
-                  return float(v)
-              except (TypeError, ValueError):
-                  return 0
-          tasks = [t for t in (r.get("data") or [])
-                   if t.get("repository_root", "").rstrip("/") == "/home/sava1408/repositories/maarif-quiz"
-                   and ts((t.get("timestamps") or {}).get("queued")) >= start]
-          if not tasks:
-              print("unknown")
+                  d = json.load(open(f + ".json")).get("data") or {}
+                  return (d.get("content") or "").strip()
+              except Exception:
+                  return ""
+          if read("deployed_sha") == head:
+              print("ok")
+          elif read("failed_sha") == head:
+              print("failed")
           else:
-              t = max(tasks, key=lambda t: ts((t.get("timestamps") or {}).get("queued")))
-              stamps = t.get("timestamps") or {}
-              for k in ("succeeded", "failed", "canceled"):
-                  if stamps.get(k):
-                      print(k)
-                      break
-              else:
-                  print("running")
+              print("waiting")
           PY
           )
-            echo "deploy: $STATE"
-            [ "$i" = 1 ] && echo "retrieve: $(head -c 3000 tasks.json)"
-            case "$STATE" in
-              succeeded) exit 0 ;;
-              failed|canceled) echo "::error::Deployment $STATE (see ~/logs/elmaaref-deploy.log on the server)"; exit 1 ;;
+            echo "$(date +%H:%M:%S) $DONE"
+            case "$DONE" in
+              ok) exit 0 ;;
+              failed) echo "::error::Deploy script failed on the server (see ~/logs/elmaaref-deploy.log)"; exit 1 ;;
             esac
+            sleep 15
           done
-          echo "::error::Deployment did not finish in time"; exit 1
+          echo "::error::Server did not deploy this commit in time"; exit 1
 
       - name: Check the site answers
         run: |
