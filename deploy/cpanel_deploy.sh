@@ -10,7 +10,7 @@ mkdir -p "$APP_HOME/logs"
 exec >>"$LOG" 2>&1
 
 cd "$APP"
-echo "=== $(date '+%Y-%m-%d %H:%M:%S') deploy $(git rev-parse --short HEAD)"
+echo "=== $(date '+%Y-%m-%d %H:%M:%S') deploy $(git rev-parse --short HEAD 2>/dev/null || true)"
 
 # بايثون البيئة الافتراضية التي أنشأها Setup Python App
 PY=$(ls -1d "$APP_HOME"/virtualenv/repositories/maarif-quiz/*/bin/python 2>/dev/null | sort -V | tail -1 || true)

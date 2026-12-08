@@ -148,8 +148,8 @@ export DJANGO_DEBUG=0 && python manage.py migrate && python manage.py collectsta
 
 ## النشر التلقائي على GoDaddy
 
-كل دمج في فرع `django-app` يشغّل `.github/workflows/deploy-godaddy.yml`: يجري الاختبارات، ثم يطلب من cPanel (عبر UAPI) سحب آخر نسخة وتشغيل `.cpanel.yml`
-الذي ينفّذ `deploy/cpanel_deploy.sh` (نسخة احتياطية من القاعدة في `backups/`، `migrate`، `collectstatic`، ثم `tmp/restart.txt`). سجل النشر على الخادم: `~/logs/elmaaref-deploy.log`.
+كل دمج في فرع `django-app` يشغّل `.github/workflows/deploy-godaddy.yml`: يجري الاختبارات، ثم يطلب من cPanel (عبر UAPI) سحب آخر نسخة، ويتأكد من وجود مهمة Cron كل 5 دقائق تشغّل `deploy/cron_deploy.sh`.
+هذا السكربت ينشر كل التزام جديد مرة واحدة عبر `deploy/cpanel_deploy.sh` (نسخة احتياطية من القاعدة في `backups/`، `migrate`، `collectstatic`، ثم `tmp/restart.txt`)، ويكتب الالتزام في `tmp/deployed_sha` (أو `tmp/failed_sha`). زر Deploy في cPanel GoDaddy غير متاح (deployable=0) لذلك لا نعتمد عليه. سجل النشر على الخادم: `~/logs/elmaaref-deploy.log`.
 
 إعداد لمرة واحدة: سرّان في GitHub → Settings → Secrets and variables → Actions:
 - `CPANEL_TOKEN`: رمز من cPanel → Sécurité → Gérer les jetons d'API.
