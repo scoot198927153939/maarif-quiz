@@ -1,0 +1,6 @@
+---
+# تُشغَّل هذه المهام تلقائيا على GoDaddy (cPanel → Git Version Control → Deploy)
+# بعد كل دمج في فرع django-app (انظر .github/workflows/deploy-godaddy.yml).
+deployment:
+  tasks:
+    - /bin/bash /home/sava1408/repositories/maarif-quiz/deploy/cpanel_deploy.sh

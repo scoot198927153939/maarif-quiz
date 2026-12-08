@@ -1,0 +1,115 @@
+# نشر تلقائي على https://elmaaref.maurimath.net بعد كل دمج في django-app.
+# يحتاج سرّين في GitHub (Settings → Secrets and variables → Actions):
+#   CPANEL_TOKEN : رمز API من cPanel (Sécurité → Gérer les jetons d'API)
+#   CPANEL_URL   : رابط cPanel كما يظهر في المتصفح (يكفي أوله، مثل https://xxx.secureserver.net:2083)
+name: Deploy to GoDaddy
+
+on:
+  push:
+    branches: [django-app]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-godaddy
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - run: python manage.py test quiz
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      CPANEL_USER: sava1408
+      REPO_ROOT: /home/sava1408/repositories/maarif-quiz
+      BRANCH: django-app
+      SITE: https://elmaaref.maurimath.net
+      CPANEL_TOKEN: ${{ secrets.CPANEL_TOKEN }}
+      CPANEL_URL: ${{ secrets.CPANEL_URL }}
+    steps:
+      - name: Check secrets
+        run: |
+          if [ -z "$CPANEL_TOKEN" ] || [ -z "$CPANEL_URL" ]; then
+            echo "::error::CPANEL_TOKEN or CPANEL_URL secret is missing"; exit 1
+          fi
+          # نأخذ المضيف فقط من الرابط الملصوق، والمنفذ 2083 دائما
+          HOST=$(python3 -c 'import os,urllib.parse as u; s=os.environ["CPANEL_URL"].strip(); s=s if "://" in s else "https://"+s; print(u.urlsplit(s).hostname)')
+          echo "API=https://$HOST:2083/execute" >> "$GITHUB_ENV"
+
+      - name: Pull latest code on the server
+        run: |
+          curl -sS --fail-with-body -G -H "Authorization: cpanel $CPANEL_USER:$CPANEL_TOKEN" \
+            "$API/VersionControl/update" \
+            --data-urlencode "repository_root=$REPO_ROOT" \
+            --data-urlencode "branch=$BRANCH" > update.json
+          python3 - <<'PY'
+          import json, sys
+          r = json.load(open("update.json"))
+          if r.get("status") != 1:
+              print("::error::Pull failed:", r.get("errors"))
+              sys.exit(1)
+          d = r.get("data") or {}
+          print("server HEAD:", (d.get("last_update") or {}).get("identifier"))
+          PY
+
+      - name: Deploy (migrate, collectstatic, restart)
+        run: |
+          curl -sS --fail-with-body -G -H "Authorization: cpanel $CPANEL_USER:$CPANEL_TOKEN" \
+            "$API/VersionControlDeployment/create" \
+            --data-urlencode "repository_root=$REPO_ROOT" > deploy.json
+          DEPLOY_ID=$(python3 - <<'PY'
+          import json, sys
+          r = json.load(open("deploy.json"))
+          if r.get("status") != 1:
+              print("::error::Deploy failed:", r.get("errors"), file=sys.stderr)
+              sys.exit(1)
+          print(r["data"]["deploy_id"])
+          PY
+          )
+          echo "deploy_id=$DEPLOY_ID"
+          # ننتظر انتهاء مهمة النشر (حتى 10 دقائق)
+          for i in $(seq 1 60); do
+            sleep 10
+            curl -sS -G -H "Authorization: cpanel $CPANEL_USER:$CPANEL_TOKEN" \
+              "$API/VersionControlDeployment/retrieve" > tasks.json
+            STATE=$(DEPLOY_ID=$DEPLOY_ID python3 - <<'PY'
+          import json, os
+          r = json.load(open("tasks.json"))
+          for t in r.get("data") or []:
+              if str(t.get("deploy_id")) == os.environ["DEPLOY_ID"]:
+                  ts = t.get("timestamps") or {}
+                  for k in ("succeeded", "failed", "canceled"):
+                      if ts.get(k):
+                          print(k); break
+                  else:
+                      print("running")
+                  break
+          else:
+              print("unknown")
+          PY
+          )
+            echo "deploy: $STATE"
+            case "$STATE" in
+              succeeded) exit 0 ;;
+              failed|canceled) echo "::error::Deployment $STATE (see ~/logs/elmaaref-deploy.log on the server)"; exit 1 ;;
+            esac
+          done
+          echo "::error::Deployment did not finish in time"; exit 1
+
+      - name: Check the site answers
+        run: |
+          for i in $(seq 1 12); do
+            CODE=$(curl -s -o /dev/null -w "%{http_code}" "$SITE/login/" || true)
+            echo "login page: $CODE"
+            [ "$CODE" = "200" ] && exit 0
+            sleep 10
+          done
+          echo "::error::Site did not answer 200 after deploy"; exit 1
