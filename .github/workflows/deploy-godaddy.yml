@@ -63,41 +63,50 @@ jobs:
 
       - name: Deploy (migrate, collectstatic, restart)
         run: |
+          START=$(date +%s)
           curl -sS --fail-with-body -G -H "Authorization: cpanel $CPANEL_USER:$CPANEL_TOKEN" \
             "$API/VersionControlDeployment/create" \
             --data-urlencode "repository_root=$REPO_ROOT" > deploy.json
-          DEPLOY_ID=$(python3 - <<'PY'
+          echo "create: $(cat deploy.json)"
+          python3 - <<'PY'
           import json, sys
           r = json.load(open("deploy.json"))
           if r.get("status") != 1:
-              print("::error::Deploy failed:", r.get("errors"), file=sys.stderr)
+              print("::error::Deploy failed:", r.get("errors"))
               sys.exit(1)
-          print(r["data"]["deploy_id"])
           PY
-          )
-          echo "deploy_id=$DEPLOY_ID"
           # ننتظر انتهاء مهمة النشر (حتى 10 دقائق)
           for i in $(seq 1 60); do
             sleep 10
             curl -sS -G -H "Authorization: cpanel $CPANEL_USER:$CPANEL_TOKEN" \
               "$API/VersionControlDeployment/retrieve" > tasks.json
-            STATE=$(DEPLOY_ID=$DEPLOY_ID python3 - <<'PY'
+            STATE=$(START=$START python3 - <<'PY'
           import json, os
           r = json.load(open("tasks.json"))
-          for t in r.get("data") or []:
-              if str(t.get("deploy_id")) == os.environ["DEPLOY_ID"]:
-                  ts = t.get("timestamps") or {}
-                  for k in ("succeeded", "failed", "canceled"):
-                      if ts.get(k):
-                          print(k); break
-                  else:
-                      print("running")
-                  break
-          else:
+          start = int(os.environ["START"]) - 120
+          def ts(v):
+              try:
+                  return float(v)
+              except (TypeError, ValueError):
+                  return 0
+          tasks = [t for t in (r.get("data") or [])
+                   if t.get("repository_root", "").rstrip("/") == "/home/sava1408/repositories/maarif-quiz"
+                   and ts((t.get("timestamps") or {}).get("queued")) >= start]
+          if not tasks:
               print("unknown")
+          else:
+              t = max(tasks, key=lambda t: ts((t.get("timestamps") or {}).get("queued")))
+              stamps = t.get("timestamps") or {}
+              for k in ("succeeded", "failed", "canceled"):
+                  if stamps.get(k):
+                      print(k)
+                      break
+              else:
+                  print("running")
           PY
           )
             echo "deploy: $STATE"
+            [ "$i" = 1 ] && echo "retrieve: $(head -c 3000 tasks.json)"
             case "$STATE" in
               succeeded) exit 0 ;;
               failed|canceled) echo "::error::Deployment $STATE (see ~/logs/elmaaref-deploy.log on the server)"; exit 1 ;;
