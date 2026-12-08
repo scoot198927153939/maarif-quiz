@@ -61,6 +61,25 @@ jobs:
           print("server HEAD:", (d.get("last_update") or {}).get("identifier"))
           PY
 
+      - name: Check the server repository can deploy
+        run: |
+          curl -sS --fail-with-body -G -H "Authorization: cpanel $CPANEL_USER:$CPANEL_TOKEN" \
+            "$API/VersionControl/retrieve" > repos.json
+          python3 - <<'PY'
+          import json, os, sys
+          r = json.load(open("repos.json"))
+          root = os.environ["REPO_ROOT"]
+          repo = next((x for x in (r.get("data") or []) if x.get("repository_root", "").rstrip("/") == root), None)
+          if not repo:
+              print("::error::Repository not found in cPanel:", [x.get("repository_root") for x in r.get("data") or []])
+              sys.exit(1)
+          for k in ("branch", "deployable", "last_update", "last_deployment", "tasks"):
+              print(k, "=", json.dumps(repo.get(k), ensure_ascii=False)[:800])
+          if not repo.get("deployable"):
+              print("::error::cPanel says the repository is not deployable (a file was changed on the server, or .cpanel.yml is missing)")
+              sys.exit(1)
+          PY
+
       - name: Deploy (migrate, collectstatic, restart)
         run: |
           START=$(date +%s)
