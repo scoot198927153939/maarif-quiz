@@ -6,3 +6,6 @@ staticfiles/
 .venv/
 .secret_key
 backups/
+tmp/
+public/
+*.log

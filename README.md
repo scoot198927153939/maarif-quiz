@@ -145,3 +145,14 @@ export DJANGO_DEBUG=0 && python manage.py migrate && python manage.py collectsta
 - الامتحانات تبقى على المستوى (1AS، 7SN…): تلاميذ 1AS1 و 1AS2 يرون امتحانات 1AS.
 
 بعد تحديث الكود على PythonAnywhere: `git pull` ثم `python manage.py migrate` ثم زر Reload في تبويب Web.
+
+## النشر التلقائي على GoDaddy
+
+كل دمج في فرع `django-app` يشغّل `.github/workflows/deploy-godaddy.yml`: يجري الاختبارات، ثم يطلب من cPanel (عبر UAPI) سحب آخر نسخة وتشغيل `.cpanel.yml`
+الذي ينفّذ `deploy/cpanel_deploy.sh` (نسخة احتياطية من القاعدة في `backups/`، `migrate`، `collectstatic`، ثم `tmp/restart.txt`). سجل النشر على الخادم: `~/logs/elmaaref-deploy.log`.
+
+إعداد لمرة واحدة: سرّان في GitHub → Settings → Secrets and variables → Actions:
+- `CPANEL_TOKEN`: رمز من cPanel → Sécurité → Gérer les jetons d'API.
+- `CPANEL_URL`: رابط cPanel من شريط المتصفح (مثل `https://xxx.secureserver.net:2083/...`).
+
+يجب ألا يُعدَّل أي ملف من ملفات المستودع يدويا على الخادم (مثل `passenger_wsgi.py`)، وإلا يرفض cPanel السحب والنشر.
