@@ -1,7 +1,7 @@
 # نشر تلقائي على https://elmaaref.maurimath.net بعد كل دمج في django-app.
 # يحتاج سرّين في GitHub (Settings → Secrets and variables → Actions):
 #   CPANEL_TOKEN : رمز API من cPanel (Sécurité → Gérer les jetons d'API)
-#   CPANEL_URL   : رابط cPanel كما يظهر في المتصفح (يكفي أوله، مثل https://xxx.secureserver.net:2083)
+#   CPANEL_URL   : (اختياري) رابط cPanel؛ الافتراضي خادم sxb1plzcpnl507832
 name: Deploy to GoDaddy
 
 on:
@@ -33,7 +33,8 @@ jobs:
       BRANCH: django-app
       SITE: https://elmaaref.maurimath.net
       CPANEL_TOKEN: ${{ secrets.CPANEL_TOKEN }}
-      CPANEL_URL: ${{ secrets.CPANEL_URL }}
+      # عنوان خادم cPanel ليس سرا؛ يمكن تغييره بسر CPANEL_URL
+      CPANEL_URL: ${{ secrets.CPANEL_URL || 'https://sxb1plzcpnl507832.prod.sxb1.secureserver.net:2083' }}
     steps:
       - name: Check secrets
         run: |
