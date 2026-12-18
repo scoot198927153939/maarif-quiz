@@ -1577,6 +1577,34 @@ class GradesTests(TestCase):
         self.assertContains(self.client.get(url, {"a": a.id}), 'class="page"', count=7)
         self.assertEqual(self.client.get(url, {"a": a.id, "subject": "HG"}).status_code, 403)
 
+    def test_print_all_sections(self):
+        from .models import Grade, GradeAssessment
+        a = GradeAssessment.objects.get(name="اختبار 1")
+        User.objects.create_user("101", password="x", role=User.STUDENT, matricule="101", full_name="سالم",
+                                 section=self.other)
+        Grade.objects.create(assessment=a, student=self.a, section=self.sec, subject="MATH", score=14)
+        Grade.objects.create(assessment=a, student=self.a, section=self.sec, subject="AR", score=9)
+        Grade.objects.create(assessment=a, student=self.b, section=self.sec, subject="MATH", score=16.5)
+        self.client.force_login(self.admin)
+        url = reverse("grades_print")
+        resp = self.client.get(url, {"a": a.id})
+        self.assertEqual(len(resp.context["pages"]), 2)  # الأقسام التي فيها تلاميذ فقط
+        self.assertContains(resp, 'class="page"', count=2)
+        page = next(p for p in resp.context["pages"] if p["section"] == self.sec)
+        self.assertEqual([(r["avg"], r["rank"]) for r in page["rows"]], [(11.5, 2), (16.5, 1)])
+        self.assertContains(resp, "16.5")
+        self.assertContains(resp, "سالم")
+        level = self.client.get(url, {"a": a.id, "level": "7MA"})
+        self.assertEqual([p["section"] for p in level.context["pages"]], [self.sec])
+        one = self.client.get(url, {"a": a.id, "section": self.other.id})
+        self.assertNotContains(one, "أحمد")
+        # المراقب يرى أقسامه فقط
+        sup = User.objects.create_user("sup", password="x", role=User.SUPERVISOR)
+        sup.supervised_sections.add(self.other)
+        self.client.force_login(sup)
+        self.assertEqual([p["section"] for p in self.client.get(url).context["pages"]], [self.other])
+        self.assertEqual(self.client.get(url, {"section": self.sec.id}).status_code, 403)
+
     def test_whatsapp_messages(self):
         from urllib.parse import unquote
         from .models import Grade, GradeAssessment

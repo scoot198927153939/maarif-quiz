@@ -14,7 +14,9 @@
 </style>
 {% endblock %}
 {% block content %}
-<div class="page-head"><h1>📝 الاختبارات والامتحانات</h1></div>
+<div class="page-head"><h1>📝 الاختبارات والامتحانات</h1>
+  {% if assessment %}<div class="actions"><a class="btn primary" href="{% url 'grades_print' %}?a={{ assessment.id }}" target="_blank">🖨️ سحب أوراق نتائج {{ assessment.name }} لكل الأقسام</a></div>{% endif %}
+</div>
 {% include "quiz/grades/_assessments.html" %}
 {% if not assessment %}<p class="card">لا يوجد اختبار بعد.</p>{% endif %}
 <p class="muted">اختر القسم لإدخال نقاط <b>{{ assessment.name }}</b>. الشريط يبيّن عدد المواد التي أُدخلت نتائجها.</p>

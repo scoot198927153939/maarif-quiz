@@ -223,6 +223,65 @@ def grades_sheet(request, section_id):
     })
 
 
+def _num(value):
+    return float(value) if value is not None else None
+
+
+def _results_table(students, subjects, grades):
+    """جدول تلميذ × مادة: [{student, scores, avg, rank}] ومعدل القسم في كل مادة.
+    المعدل = متوسط المواد التي لها نتيجة، بدون معاملات؛ المتساوون يأخذون نفس الترتيب."""
+    rows = []
+    for st in students:
+        scores = [_num(grades[(st.id, c)].score) if (st.id, c) in grades else None for c, _ in subjects]
+        got = [x for x in scores if x is not None]
+        rows.append({"student": st, "scores": scores, "avg": round(sum(got) / len(got), 2) if got else None})
+    ranked = sorted((r["avg"] for r in rows if r["avg"] is not None), reverse=True)
+    for r in rows:
+        r["rank"] = ranked.index(r["avg"]) + 1 if r["avg"] is not None else None
+    avgs = []
+    for k in range(len(subjects)):
+        col = [r["scores"][k] for r in rows if r["scores"][k] is not None]
+        avgs.append(round(sum(col) / len(col), 2) if col else None)
+    return rows, avgs
+
+
+@grades_required
+def grades_print(request):
+    """أوراق نتائج اختبار للطباعة: كل قسم في صفحة (تلميذ × مادة + المعدل والترتيب).
+    كل الأقسام، أو مستوى واحد (?level=7MA)، أو قسم واحد (?section=ID)."""
+    assessment = _assessment(request)
+    sections = request.user.grade_sections().select_related("classe").order_by(
+        "classe__order", "classe__code", "order", "code")
+    levels = list(dict.fromkeys(s.classe.code for s in sections))
+    level = request.GET.get("level", "")
+    if level:
+        sections = sections.filter(classe__code=level)
+    if request.GET.get("section"):
+        sections = sections.filter(pk=request.GET["section"])
+        if not sections:
+            raise PermissionDenied
+    pages = []
+    for section in sections:
+        students = _students(section)
+        if not students:
+            continue
+        subjects = grade_subjects(section.classe.code)
+        grades = {(g.student_id, g.subject): g for g in Grade.objects.filter(
+            assessment=assessment, student__in=students, score__isnull=False)}
+        rows, avgs = _results_table(students, subjects, grades)
+        got = [r["avg"] for r in rows if r["avg"] is not None]
+        pages.append({
+            "section": section, "subjects": subjects, "rows": rows, "avgs": avgs,
+            "class_avg": round(sum(got) / len(got), 2) if got else None,
+            "n_pass": sum(1 for x in got if x >= GRADE_MAX / 2), "n_graded": len(got),
+        })
+    return render(request, "quiz/grades/print.html", {
+        "assessment": assessment, "assessments": GradeAssessment.objects.all(), "pages": pages,
+        "levels": levels, "level": level, "single": bool(request.GET.get("section")),
+        "max": GRADE_MAX, "half": GRADE_MAX / 2,
+    })
+
+
 @grades_required
 def grades_export(request, section_id):
     """ملف Excel لنتائج القسم في اختبار: ورقة «كل المواد» (تلميذ × مادة + المعدل والترتيب)،
@@ -263,29 +322,16 @@ def grades_export(request, section_id):
                     cell.font = low_font
         ws.freeze_panes = "D3"
 
-    def num(value):
-        return float(value) if value is not None else None
-
     wb = Workbook()
     ws = wb.active
     ws.title = "كل المواد"
     head = ["#", "رقم القيد", "اسم التلميذ"] + [n for _, n in subjects] + ["المعدل", "الترتيب"]
     title(ws, f"نتائج {assessment} · القسم {section.code}", len(head))
     ws.append(head)
-    rows = []
-    for st in students:
-        scores = [num(grades[(st.id, c)].score) if (st.id, c) in grades else None for c, _ in subjects]
-        got = [x for x in scores if x is not None]
-        rows.append((st, scores, round(sum(got) / len(got), 2) if got else None))
-    ranked = sorted((r[2] for r in rows if r[2] is not None), reverse=True)
-    for i, (st, scores, avg) in enumerate(rows, start=1):
-        ws.append([i, st.matricule, st.full_name or st.username] + scores
-                  + [avg, ranked.index(avg) + 1 if avg is not None else None])
-    # سطر معدل كل مادة
-    avgs = []
-    for k in range(len(subjects)):
-        col = [r[1][k] for r in rows if r[1][k] is not None]
-        avgs.append(round(sum(col) / len(col), 2) if col else None)
+    rows, avgs = _results_table(students, subjects, grades)
+    for i, r in enumerate(rows, start=1):
+        st = r["student"]
+        ws.append([i, st.matricule, st.full_name or st.username] + r["scores"] + [r["avg"], r["rank"]])
     ws.append(["", "", "معدل القسم"] + avgs)
     n = len(head)
     style_table(ws, n, set(range(4, 4 + len(subjects) + 1)))
@@ -303,7 +349,7 @@ def grades_export(request, section_id):
         sh.append(["#", "رقم القيد", "اسم التلميذ", f"النتيجة / {GRADE_MAX}", "الملاحظة"])
         for i, st in enumerate(students, start=1):
             g = grades.get((st.id, code))
-            sh.append([i, st.matricule, st.full_name or st.username, num(g.score) if g else None, g.note if g else ""])
+            sh.append([i, st.matricule, st.full_name or st.username, _num(g.score) if g else None, g.note if g else ""])
         style_table(sh, 5, {4})
         for letter, w in zip("ABCDE", [5, 12, 30, 12, 40]):
             sh.column_dimensions[letter].width = w
@@ -323,4 +369,4 @@ def grades_assessment_delete(request, pk):
     return redirect(reverse("grades_home"))
 
 
-__all__ = ["grades_whatsapp", "results_message", "grades_sheet", "grades_home", "grades_section", "grades_entry", "grades_export", "grades_assessment_delete", "GRADE_SUBJECT_NAMES"]
+__all__ = ["grades_print", "grades_whatsapp", "results_message", "grades_sheet", "grades_home", "grades_section", "grades_entry", "grades_export", "grades_assessment_delete", "GRADE_SUBJECT_NAMES"]
