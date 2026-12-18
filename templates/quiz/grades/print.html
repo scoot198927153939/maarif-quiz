@@ -1,0 +1,106 @@
+{% load grades_extras %}<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>نتائج {{ assessment.name }}{% if level %} · {{ level }}{% endif %}</title>
+<style>
+  body { font-family: Tahoma, Arial, sans-serif; background:#eef2f0; margin:0; padding:16px; color:#111; }
+  .tools { display:flex; flex-wrap:wrap; gap:8px 14px; justify-content:center; align-items:center; margin:0 0 14px;
+           background:#fff; padding:10px; border-radius:10px; }
+  .tools button.print { font-size:1.1rem; padding:8px 28px; cursor:pointer; background:#1f6f5c; color:#fff; border:0; border-radius:8px; }
+  .tools select { font-size:1rem; padding:5px; }
+  .tools a { color:#1f6f5c; }
+  .page { background:#fff; max-width:1100px; margin:0 auto 20px; padding:20px 24px; box-shadow:0 2px 10px rgba(0,0,0,.08); }
+  .head { display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #1f6f5c; padding-bottom:6px; margin-bottom:8px; }
+  .head .school { font-weight:700; }
+  .head h1 { margin:0; font-size:1.3rem; color:#1f6f5c; text-align:center; }
+  .head .sec { font-size:1.4rem; font-weight:700; }
+  .meta { display:flex; flex-wrap:wrap; gap:4px 24px; margin:6px 0 8px; font-size:.95rem; }
+  table { width:100%; border-collapse:collapse; font-size:.88rem; }
+  th { background:#1f6f5c; color:#fff; padding:5px 3px; border:1px solid #1f6f5c; font-size:.8rem; }
+  td { border:1px solid #888; padding:2px 4px; height:21px; text-align:center; }
+  td.name { text-align:right; white-space:nowrap; }
+  td.low { color:#b42318; font-weight:700; }
+  td.avg { font-weight:700; background:#eef6f3; }
+  tbody tr:nth-child(even) td { background:#f3f7f5; }
+  tfoot td { font-weight:700; background:#e3efe9; }
+  .foot { display:flex; justify-content:space-between; margin-top:16px; font-size:.95rem; }
+  .note { font-size:.75rem; color:#666; margin-top:4px; }
+  .empty { text-align:center; background:#fff; padding:30px; border-radius:10px; }
+  @media print {
+    @page { size: A4 landscape; margin: .8cm; }
+    body { background:#fff; padding:0; }
+    .tools { display:none; }
+    .page { box-shadow:none; margin:0; padding:0; max-width:none; page-break-after:always; }
+    .page:last-child { page-break-after:auto; }
+    thead { display:table-header-group; }
+    tr { page-break-inside:avoid; }
+    th, td.avg, tfoot td, tbody tr:nth-child(even) td { -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  }
+</style>
+</head>
+<body>
+<form class="tools" method="get">
+  {% if single %}<input type="hidden" name="section" value="{{ request.GET.section }}">{% endif %}
+  <label>الاختبار:
+    <select name="a" onchange="this.form.submit()">
+      {% for a in assessments %}<option value="{{ a.id }}"{% if a.id == assessment.id %} selected{% endif %}>{{ a.name }}</option>{% endfor %}
+    </select>
+  </label>
+  {% if not single %}
+  <label>المستوى:
+    <select name="level" onchange="this.form.submit()">
+      <option value="">كل الأقسام</option>
+      {% for l in levels %}<option value="{{ l }}"{% if l == level %} selected{% endif %}>{{ l }}</option>{% endfor %}
+    </select>
+  </label>
+  {% endif %}
+  <button type="button" class="print" onclick="window.print()">🖨️ سحب {{ pages|length }} {% if pages|length == 1 %}ورقة{% else %}أوراق{% endif %}</button>
+  <a href="{% url 'grades_home' %}?a={{ assessment.id }}">→ الرجوع</a>
+</form>
+
+{% for p in pages %}
+<div class="page">
+  <div class="head">
+    <div class="school">مدارس المعارف الحرة</div>
+    <h1>نتائج {{ assessment.name }}</h1>
+    <div class="sec" dir="ltr">{{ p.section.code }}</div>
+  </div>
+  <div class="meta">
+    <span>القسم: <b dir="ltr">{{ p.section.code }}</b></span>
+    <span>عدد التلاميذ: <b>{{ p.rows|length }}</b></span>
+    <span>معدل القسم: <b>{{ p.class_avg|num|default:"—" }}</b></span>
+    <span>الناجحون (المعدل ≥ {{ half|num }}): <b>{{ p.n_pass }} / {{ p.n_graded }}</b></span>
+  </div>
+  <table>
+    <thead><tr>
+      <th>#</th><th>رقم القيد</th><th>اسم التلميذ</th>
+      {% for code, name in p.subjects %}<th>{{ name }}</th>{% endfor %}
+      <th>المعدل</th><th>الترتيب</th>
+    </tr></thead>
+    <tbody>
+    {% for r in p.rows %}
+      <tr>
+        <td>{{ forloop.counter }}</td>
+        <td><b>{{ r.student.matricule|default:"" }}</b></td>
+        <td class="name">{{ r.student.full_name|default:r.student.username }}</td>
+        {% for x in r.scores %}<td{% if x is not None and x < half %} class="low"{% endif %}>{{ x|num }}</td>{% endfor %}
+        <td class="avg{% if r.avg is not None and r.avg < half %} low{% endif %}">{{ r.avg|num }}</td>
+        <td>{{ r.rank|default:"" }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+    <tfoot><tr>
+      <td colspan="3">معدل القسم</td>
+      {% for x in p.avgs %}<td>{{ x|num }}</td>{% endfor %}
+      <td>{{ p.class_avg|num }}</td><td></td>
+    </tr></tfoot>
+  </table>
+  <div class="note">النتائج من {{ max }} · المعدل = متوسط المواد التي لها نتيجة، بدون معاملات.</div>
+  <div class="foot"><span>توقيع المراقب: ..........................</span><span>توقيع الإدارة: ..........................</span></div>
+</div>
+{% empty %}
+<div class="empty">لا توجد أقسام فيها تلاميذ.</div>
+{% endfor %}
+</body>
+</html>

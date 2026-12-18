@@ -43,6 +43,7 @@ urlpatterns = [
     path("evening/teachers/", evening.evening_teachers, name="evening_teachers"),
     path("evening/teachers/monthly/", evening.evening_teachers_monthly, name="evening_teachers_monthly"),
     path("grades/", grades.grades_home, name="grades_home"),
+    path("grades/print/", grades.grades_print, name="grades_print"),
     path("grades/section/<int:section_id>/", grades.grades_section, name="grades_section"),
     path("grades/section/<int:section_id>/whatsapp/", grades.grades_whatsapp, name="grades_whatsapp"),
     path("grades/section/<int:section_id>/sheet/", grades.grades_sheet, name="grades_sheet"),
