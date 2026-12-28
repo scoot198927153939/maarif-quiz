@@ -14,10 +14,11 @@
 {% for x in assessments %}
   <div class="card">
     <h3 style="margin-top:0">{{ x.a.name }}{% if x.avg is not None %} <span class="badge ok">المعدل: {{ x.avg }} / 20</span>{% endif %}</h3>
+    {% if x.empty %}<p class="muted">لم تُسجَّل نقاط هذا الاختبار بعد.</p>{% else %}
     <div class="table-wrap"><table class="table">
       <thead><tr><th>المادة</th><th>النقطة / 20</th><th>ملاحظة</th></tr></thead>
       <tbody>{% for r in x.rows %}<tr><td>{{ r.name }}</td><td><b>{% if r.score is None %}—{% else %}{{ r.score|floatformat:-2 }}{% endif %}</b></td><td>{{ r.note }}</td></tr>{% endfor %}</tbody>
-    </table></div>
+    </table></div>{% endif %}
   </div>
 {% empty %}<p class="card muted">لم تُسجَّل نقاط بعد.</p>{% endfor %}
 

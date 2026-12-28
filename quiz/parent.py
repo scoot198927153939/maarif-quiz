@@ -49,20 +49,20 @@ def parent_child(request, student_id):
     grades = {}
     for gr in Grade.objects.filter(student=student).select_related("assessment"):
         grades.setdefault(gr.assessment_id, {})[gr.subject] = gr
+    # كل الاختبارات تظهر، حتى التي لم تُدخل نقاطها بعد، وكل مواد المستوى في كل اختبار
     assessments = []
-    for a in GradeAssessment.objects.filter(pk__in=grades):
+    for a in GradeAssessment.objects.all():
+        got = grades.get(a.id, {})
         rows, scores = [], []
-        codes = list(names) + [c for c in grades[a.id] if c not in names]
+        codes = list(names) + [c for c in got if c not in names]
         for code in codes:
-            gr = grades[a.id].get(code)
-            if gr is None or (gr.score is None and not gr.note):
-                continue
-            rows.append({"name": names.get(code, code), "score": gr.score, "note": gr.note})
-            if gr.score is not None:
-                scores.append(gr.score)
-        if rows:
-            avg = round(sum(scores) / len(scores), 2) if scores else None
-            assessments.append({"a": a, "rows": rows, "avg": avg})
+            gr = got.get(code)
+            score = gr.score if gr else None
+            rows.append({"name": names.get(code, code), "score": score, "note": gr.note if gr else ""})
+            if score is not None:
+                scores.append(score)
+        avg = round(sum(scores) / len(scores), 2) if scores else None
+        assessments.append({"a": a, "rows": rows, "avg": avg, "n": len(scores), "empty": not got})
     attempts = (Attempt.objects.filter(student=student, status=Attempt.SUBMITTED)
                 .select_related("exam__subject").order_by("-submitted_at"))
     events = list(student.attendance.filter(status__in=[ABSENT, LATE]).order_by("-date", "session"))
