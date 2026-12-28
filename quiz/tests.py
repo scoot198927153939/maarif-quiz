@@ -1753,3 +1753,17 @@ class GuardianAccountsTests(TestCase):
         uid = Guardian.objects.get().user_id
         self.client.post(reverse("guardian_update", args=[self.g.id]), {"action": "delete"})
         self.assertFalse(User.objects.filter(pk=uid).exists())
+
+
+class GuardianAccountsMigrationTests(TestCase):
+    def test_migration_function_creates_accounts(self):
+        import importlib
+        from django.apps import apps
+        from .models import Guardian
+        mig = importlib.import_module("quiz.migrations.0032_create_guardian_accounts")
+        g = Guardian.objects.create(whatsapp="+222 44 55 66 77")
+        User.objects.create_user("101", password="x", role=User.STUDENT, matricule="101", guardian=g)
+        mig.create_accounts(apps, None)
+        g.refresh_from_db()
+        self.assertEqual(g.user.username, "44556677")
+        self.assertTrue(g.user.check_password(g.pin))
