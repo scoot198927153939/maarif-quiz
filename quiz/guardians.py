@@ -406,8 +406,13 @@ def guardian_accounts(request):
     show = request.GET.get("show") if request.GET.get("show") in ("todo", "sent", "all") else "todo"
     site_url = request.build_absolute_uri("/").rstrip("/")
     rows = []
+    q = " ".join(request.GET.get("q", "").split())
     qs = (Guardian.objects.annotate(n=Count("students", filter=Q(students__is_active=True)))
           .filter(n__gt=0).select_related("user").order_by("id"))
+    if q:
+        qs = qs.filter(Q(students__matricule=q) | Q(students__full_name__icontains=q) | Q(name__icontains=q)
+                       | Q(whatsapp__contains=q) | Q(phone__contains=q) | Q(user__username=q)).distinct()
+        show = "all"
     counts = {"all": 0, "todo": 0, "sent": 0, "no_account": 0}
     for g in qs:
         counts["all"] += 1
@@ -432,7 +437,7 @@ def guardian_accounts(request):
             "text": text, "wa_url": _wa_url(target, text) if text else "",
         })
     return render(request, "quiz/guardians/accounts.html", {
-        "rows": rows, "show": show, "counts": counts, "site_url": site_url,
+        "rows": rows, "show": show, "counts": counts, "site_url": site_url, "q": q,
     })
 
 
@@ -494,5 +499,7 @@ def guardian_account_update(request, pk):
         err = ensure_account(g)
         if err:
             messages.error(request, f"لم يُنشأ الحساب: {err}.")
-    show = request.POST.get("show", "todo")
-    return redirect(reverse("guardian_accounts") + "?" + urlencode({"show": show}) + f"#a{g.pk}")
+    params = {"show": request.POST.get("show", "todo")}
+    if request.POST.get("q"):
+        params["q"] = request.POST["q"]
+    return redirect(reverse("guardian_accounts") + "?" + urlencode(params) + f"#a{g.pk}")
