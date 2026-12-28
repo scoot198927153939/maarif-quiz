@@ -1802,4 +1802,6 @@ class ParentAllAssessmentsTests(TestCase):
         self.assertContains(r, a1.name)
         self.assertContains(r, "اختبار 2")
         self.assertContains(r, "اختبار 3")
-        self.assertContains(r, "لم تُسجَّل نقاط هذا الاختبار بعد")
+        self.assertNotContains(r, "المعدل")
+        rows = {x["name"]: x["cells"] for x in r.context["grade_rows"]}
+        self.assertEqual(rows["الرياضيات"][:3], [14, None, None])

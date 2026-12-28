@@ -49,20 +49,16 @@ def parent_child(request, student_id):
     grades = {}
     for gr in Grade.objects.filter(student=student).select_related("assessment"):
         grades.setdefault(gr.assessment_id, {})[gr.subject] = gr
-    # كل الاختبارات تظهر، حتى التي لم تُدخل نقاطها بعد، وكل مواد المستوى في كل اختبار
-    assessments = []
-    for a in GradeAssessment.objects.all():
-        got = grades.get(a.id, {})
-        rows, scores = [], []
-        codes = list(names) + [c for c in got if c not in names]
-        for code in codes:
-            gr = got.get(code)
-            score = gr.score if gr else None
-            rows.append({"name": names.get(code, code), "score": score, "note": gr.note if gr else ""})
-            if score is not None:
-                scores.append(score)
-        avg = round(sum(scores) / len(scores), 2) if scores else None
-        assessments.append({"a": a, "rows": rows, "avg": avg, "n": len(scores), "empty": not got})
+    # جدول واحد: المواد في الأسطر والاختبارات في الأعمدة، النتائج فقط بلا معدل
+    assessments = list(GradeAssessment.objects.all())
+    extra = sorted({c for got in grades.values() for c in got if c not in names})
+    grade_rows = []
+    for code in list(names) + extra:
+        cells = []
+        for a in assessments:
+            gr = grades.get(a.id, {}).get(code)
+            cells.append(gr.score if gr else None)
+        grade_rows.append({"name": names.get(code, code), "cells": cells})
     attempts = (Attempt.objects.filter(student=student, status=Attempt.SUBMITTED)
                 .select_related("exam__subject").order_by("-submitted_at"))
     events = list(student.attendance.filter(status__in=[ABSENT, LATE]).order_by("-date", "session"))
@@ -71,7 +67,7 @@ def parent_child(request, student_id):
         e.times = SESSION_TIMES.get(e.session)
     month_start = timezone.localdate().replace(day=1)
     return render(request, "quiz/parent/child.html", {
-        "guardian": g, "student": student, "assessments": assessments, "attempts": attempts,
+        "guardian": g, "student": student, "assessments": assessments, "grade_rows": grade_rows, "attempts": attempts,
         "events": events, "totals": _counts(student.attendance.all()),
         "month_totals": _counts(student.attendance.filter(date__gte=month_start)),
         "month_label": f"{MONTHS[month_start.month - 1]} {month_start.year}",
