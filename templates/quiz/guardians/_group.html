@@ -1,0 +1,36 @@
+<form method="post" action="{% url 'guardians_confirm' %}" class="gd-card{% if g.strong %} strong{% endif %}{% if g.big %} big{% endif %}" id="{{ g.anchor }}">
+  {% csrf_token %}
+  <input type="hidden" name="tab" value="{{ tab }}">
+  {% if g.guardian %}<input type="hidden" name="guardian" value="{{ g.guardian.id }}">{% endif %}
+  <div class="gd-head">
+    <span class="gd-level lv-{{ g.level }}">{{ g.level }}</span>
+    <b>{{ g.members|length }} تلاميذ</b>
+    {% for n in g.numbers %}<span class="pill" dir="ltr">📞 {{ n }}</span>{% endfor %}
+    {% if g.guardian %}<span class="badge warn">فيها وكيل مؤكد: {{ g.guardian }} — الإضافة تكون إليه</span>{% endif %}
+    {% if g.big %}<span class="badge ko">⚠️ رقم مشترك بين عدد كبير: قد يكون رقم شخص يسجل تلاميذ غيره</span>{% endif %}
+  </div>
+  <div class="table-wrap"><table class="table gd-table">
+    <thead><tr><th>✔</th><th>رقم القيد</th><th>الاسم</th><th>الفصل</th><th>هاتف الوكيل</th><th>الواتساب</th><th>الدليل</th></tr></thead>
+    <tbody>
+    {% for m in g.members %}{% with s=m.s %}
+      <tr>
+        <td><input type="checkbox" name="students" value="{{ s.id }}" checked></td>
+        <td>{{ s.matricule|default:"—" }}</td>
+        <td>{{ s.full_name|default:s.username }}{% if s.guardian %} <small class="muted">(وكيله: {{ s.guardian }})</small>{% endif %}</td>
+        <td dir="ltr">{{ s.section|default:s.classe|default:"" }}</td>
+        <td dir="ltr">{{ s.guardian_phone }}</td>
+        <td dir="ltr">{{ s.wa_number }}</td>
+        <td>
+          {% if m.shared == 2 %}<span class="badge ok">✅✅ رقمان</span>{% elif m.shared == 1 %}<span class="badge ok">✅ رقم واحد</span>{% else %}<span class="badge">لا رقم مشترك</span>{% endif %}
+          {% if m.name_match %}<span class="badge warn">👨 اسم الأب متشابه</span>{% endif %}
+        </td>
+      </tr>
+    {% endwith %}{% endfor %}
+    </tbody>
+  </table></div>
+  <div class="inline-form" style="margin:.6rem 0 0">
+    {% if not g.guardian %}<input type="text" name="name" placeholder="اسم الوكيل (اختياري){% if g.name_guess %}، مثلا: {{ g.name_guess }}{% endif %}" maxlength="150">{% endif %}
+    <button class="btn primary">✅ تأكيد: هؤلاء لوكيل واحد</button>
+    <small class="muted">أزل العلامة عن التلميذ الذي ليس منهم، فيبقى في الاقتراحات.</small>
+  </div>
+</form>

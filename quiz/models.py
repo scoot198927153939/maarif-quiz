@@ -100,6 +100,11 @@ class User(AbstractUser):
     last_seen = models.DateTimeField("آخر نشاط", null=True, blank=True)
     # التلميذ يُطلب منه تغيير كلمة المرور عند الدخول ما دامت هي التي وضعتها الإدارة
     must_change_password = models.BooleanField("يجب تغيير كلمة المرور", default=False)
+    # التلميذ: وكيله (يجمع الإخوة تحت وكيل واحد، بعد تأكيد المشرف في صفحة «الوكلاء»)
+    guardian = models.ForeignKey(
+        "Guardian", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="students", verbose_name="الوكيل",
+    )
 
     class Meta:
         verbose_name = "مستخدم"
@@ -1084,3 +1089,27 @@ class Video(models.Model):
         for r in student.evening_records.filter(is_active=True).select_related("group"):
             codes.add(r.group.code.rsplit("_", 1)[-1].upper())
         return Classe.objects.filter(code__in=codes)
+
+
+# ---------------------------------------------------------------- الوكلاء
+
+class Guardian(models.Model):
+    """وكيل تلميذ أو أكثر. تُقترح المجموعات من أرقام الهواتف ويؤكدها المشرف."""
+
+    name = models.CharField("اسم الوكيل", max_length=150, blank=True)
+    phone = models.CharField("هاتف الوكيل", max_length=30, blank=True)
+    whatsapp = models.CharField("الواتساب", max_length=30, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    confirmed_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+
+    class Meta:
+        ordering = ["id"]
+        verbose_name = "وكيل"
+        verbose_name_plural = "الوكلاء"
+
+    def __str__(self):
+        return self.name or self.phone or self.whatsapp or f"وكيل {self.pk}"
+
+    @property
+    def wa_link(self):
+        return wa_link_for(self.whatsapp or self.phone)
