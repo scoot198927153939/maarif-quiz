@@ -59,6 +59,8 @@ ACTIONS = {
     "evening_student_add": (A.ADD, "إضافة تلميذ للحصص المسائية"),
     "evening_import": (A.IMPORT, "استيراد تلاميذ الحصص المسائية"),
     "evening_student_remove": (A.DELETE, "حذف تلميذ من الحصص المسائية"),
+    "guardian_accounts_create": (A.ADD, "إنشاء حسابات الوكلاء"),
+    "guardian_account_update": (A.EDIT, "تعديل حساب وكيل (رقم، رمز، إرسال)"),
     "guardians_confirm": (A.ADD, "تأكيد وكيل لمجموعة تلاميذ"),
     "guardians_singles": (A.ADD, "تسجيل الوكلاء ذوي التلميذ الواحد"),
     "guardian_update": (A.EDIT, "تعديل وكيل (فصل أو دمج أو إضافة)"),

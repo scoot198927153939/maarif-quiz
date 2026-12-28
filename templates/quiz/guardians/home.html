@@ -20,7 +20,7 @@
 {% endblock %}
 {% block content %}
 <div class="page-head"><h1>👪 الوكلاء: فرز التلاميذ حسب الوكيل</h1>
-  <div class="actions"><a class="btn" href="{% url 'guardians_export' %}">⬇ تنزيل الفرز (Excel)</a></div>
+  <div class="actions"><a class="btn primary" href="{% url 'guardian_accounts' %}">🔑 حسابات الوكلاء ورسائل الواتساب</a> <a class="btn" href="{% url 'guardians_export' %}">⬇ تنزيل الفرز (Excel)</a></div>
 </div>
 <div class="stats">
   <div class="stat"><b>{{ stats.students }}</b><span>تلميذ</span></div>

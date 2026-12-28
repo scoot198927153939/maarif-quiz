@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import activity, attendance, evening, evening_accounts, grades, guardians, lessons, library, timetable, videos, views
+from . import activity, attendance, evening, evening_accounts, grades, guardians, parent, lessons, library, timetable, videos, views
 
 urlpatterns = [
     path("", views.home, name="home"),
@@ -47,6 +47,11 @@ urlpatterns = [
     path("guardians/singles/", guardians.guardians_singles, name="guardians_singles"),
     path("guardians/export/", guardians.guardians_export, name="guardians_export"),
     path("guardians/<int:pk>/", guardians.guardian_update, name="guardian_update"),
+    path("guardians/accounts/", guardians.guardian_accounts, name="guardian_accounts"),
+    path("guardians/accounts/create/", guardians.guardian_accounts_create, name="guardian_accounts_create"),
+    path("guardians/accounts/<int:pk>/", guardians.guardian_account_update, name="guardian_account_update"),
+    path("parent/", parent.parent_home, name="parent_home"),
+    path("parent/<int:student_id>/", parent.parent_child, name="parent_child"),
     path("grades/", grades.grades_home, name="grades_home"),
     path("grades/print/", grades.grades_print, name="grades_print"),
     path("grades/section/<int:section_id>/", grades.grades_section, name="grades_section"),

@@ -39,6 +39,8 @@
       <a href="{% url 'teacher_monthly' %}">الحضور الشهري</a>
       <a href="{% url 'timetable_home' %}">الجدول الزمني</a>
       <a href="{% url 'lessons_overview' %}">الدروس</a>
+    {% elif user.is_guardian %}
+      <a href="{% url 'parent_home' %}">متابعة التلاميذ</a>
     {% elif user.is_recorder %}
       <a href="{% url 'lessons_home' %}">دروسي</a>
     {% elif user.is_librarian %}
@@ -57,7 +59,7 @@
     {% endif %}
   </nav>
   <div class="who">
-    <span>{{ user }}{% if user.is_student and user.classe %} · {{ user.section|default:user.classe }}{% endif %}</span>
+    <span>{{ user }}{% if user.is_student and user.classe %} · {{ user.section|default:user.classe }}{% endif %}{% if user.is_guardian %} · وكيل{% endif %}</span>
     <a href="{% url 'password_change' %}" class="link" title="تغيير كلمة المرور">🔑 كلمة المرور</a>
     <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="link">خروج</button></form>
   </div>

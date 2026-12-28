@@ -1691,3 +1691,65 @@ class GuardiansTests(TestCase):
         User.objects.create_user("t", password="x", role=User.TEACHER)
         self.client.login(username="t", password="x")
         self.assertNotEqual(self.client.get(reverse("guardians_home")).status_code, 200)
+
+
+class GuardianAccountsTests(TestCase):
+    def setUp(self):
+        from .models import Guardian, Section, StudentNote, StudentAttendance, Grade, GradeAssessment
+        self.admin = User.objects.create_user("adm", password="x", role=User.ADMIN)
+        c1 = Classe.objects.get(code="1AS")
+        sec = Section.objects.filter(classe=c1).first() or Section.objects.create(classe=c1, code="1AS1")
+        self.g = Guardian.objects.create(name="محمد سالم", whatsapp="44556677")
+        self.a = User.objects.create_user("101", password="x", role=User.STUDENT, section=sec, matricule="101",
+                                          full_name="احمد محمد سالم", guardian_phone2="44556677", guardian=self.g)
+        self.b = User.objects.create_user("102", password="x", role=User.STUDENT, section=sec, matricule="102",
+                                          full_name="فاطمة محمد سالم", guardian_phone2="36363636", guardian=self.g)
+        self.other = User.objects.create_user("103", password="x", role=User.STUDENT, section=sec, matricule="103")
+        StudentNote.objects.create(student=self.a, date=datetime.date.today(), text="ملاحظة عامة جيدة")
+        StudentAttendance.objects.create(student=self.a, date=datetime.date.today(), session=1, status="A")
+        Grade.objects.create(assessment=GradeAssessment.objects.first() or GradeAssessment.objects.create(name="اختبار 1"),
+                             student=self.a, section=sec, subject="MATH", score=15)
+        self.client.login(username="adm", password="x")
+
+    def test_create_send_and_parent_view(self):
+        self.client.post(reverse("guardian_accounts_create"))
+        self.g.refresh_from_db()
+        self.assertEqual(self.g.user.username, "44556677")
+        self.assertRegex(self.g.pin, r"^\d{4}$")
+        r = self.client.get(reverse("guardian_accounts"))
+        self.assertContains(r, "رقم القيد: 101")
+        self.assertContains(r, "أرقام الواتساب مختلفة")
+        self.assertContains(r, "https://wa.me/22244556677?text=")
+        self.client.post(reverse("guardian_account_update", args=[self.g.id]), {"action": "sent"},
+                         HTTP_X_REQUESTED_WITH="fetch")
+        self.g.refresh_from_db()
+        self.assertIsNotNone(self.g.sent_at)
+        # الوكيل يدخل برقمه ورمزه ويرى أبناءه فقط
+        self.client.logout()
+        self.assertTrue(self.client.login(username="44556677", password=self.g.pin))
+        r = self.client.get(reverse("home"), follow=True)
+        self.assertContains(r, "احمد محمد سالم")
+        self.assertContains(r, "فاطمة محمد سالم")
+        r = self.client.get(reverse("parent_child", args=[self.a.id]))
+        self.assertContains(r, "ملاحظة عامة جيدة")
+        self.assertContains(r, "غائب")
+        self.assertEqual(self.client.get(reverse("parent_child", args=[self.other.id])).status_code, 404)
+        self.assertNotEqual(self.client.get(reverse("guardians_home")).status_code, 200)
+
+    def test_change_number_and_lockout(self):
+        self.client.post(reverse("guardian_accounts_create"))
+        self.client.post(reverse("guardian_account_update", args=[self.g.id]), {"action": "number", "number": "36363636"})
+        self.g.refresh_from_db()
+        self.assertEqual(self.g.user.username, "36363636")
+        self.client.logout()
+        for _ in range(5):
+            self.client.post(reverse("login"), {"username": "36363636", "password": "wrong"})
+        r = self.client.post(reverse("login"), {"username": "36363636", "password": self.g.pin})
+        self.assertContains(r, "أُوقف الدخول")
+
+    def test_cancel_guardian_deletes_account(self):
+        from .models import Guardian
+        self.client.post(reverse("guardian_accounts_create"))
+        uid = Guardian.objects.get().user_id
+        self.client.post(reverse("guardian_update", args=[self.g.id]), {"action": "delete"})
+        self.assertFalse(User.objects.filter(pk=uid).exists())

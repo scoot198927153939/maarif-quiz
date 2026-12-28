@@ -37,6 +37,7 @@ def role_required(*roles):
                 or ("supervisor" in roles and u.is_supervisor)
                 or ("librarian" in roles and u.is_librarian)
                 or ("recorder" in roles and u.is_recorder)
+                or ("guardian" in roles and u.is_guardian)
             )
             if not ok:
                 raise PermissionDenied
@@ -79,6 +80,8 @@ def home(request):
         return redirect("library_home")
     if u.is_recorder:
         return redirect("lessons_home")
+    if u.is_guardian:
+        return redirect("parent_home")
     return redirect("teacher_dashboard")
 
 
@@ -90,6 +93,9 @@ def password_change(request):
     if request.method == "POST" and form.is_valid():
         user = form.save()
         update_session_auth_hash(request, user)
+        if user.is_guardian:  # الرمز الأولي لم يعد صالحا فلا يُعرض للمشرف
+            from .models import Guardian
+            Guardian.objects.filter(user=user).update(pin="")
         messages.success(request, "تم تغيير كلمة المرور. احفظها جيداً.")
         return redirect("home")
     return render(request, "quiz/password_change.html", {"form": form, "forced": forced})

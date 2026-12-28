@@ -163,7 +163,10 @@ def build_suggestions(students=None):
 # ---------------------------------------------------------------- الصفحات
 
 def _cleanup():
-    Guardian.objects.annotate(n=Count("students")).filter(n=0).delete()
+    """يحذف الوكلاء الذين لم يبق لهم تلميذ، مع حسابات دخولهم."""
+    empty = Guardian.objects.annotate(n=Count("students")).filter(n=0)
+    User.objects.filter(role=User.GUARDIAN, guardian_profile__in=empty).delete()
+    empty.delete()
 
 
 def _new_guardian(request, students, name=""):
@@ -321,3 +324,173 @@ def guardians_export(request):
     ws.freeze_panes = "A2"
     ws["A1"].font = Font(bold=True, color="FFFFFF")
     return xlsx_response(wb, "guardians.xlsx")
+
+
+# ---------------------------------------------------------------- حسابات الوكلاء
+
+SIGNATURE = "مسؤول الشؤون الطلابية: محمد اسحاق"
+
+
+def _children(g):
+    return list(g.students.filter(is_active=True).select_related("section", "classe").order_by(*STUDENT_ORDER))
+
+
+def _new_pin():
+    import secrets
+    return f"{secrets.randbelow(10000):04d}"
+
+
+def _free_username(number, guardian):
+    taken = User.objects.filter(username=number)
+    if guardian.user_id:
+        taken = taken.exclude(pk=guardian.user_id)
+    return not taken.exists()
+
+
+def ensure_account(guardian):
+    """ينشئ حساب الوكيل إن لم يكن له حساب. يعيد رسالة خطأ أو None."""
+    if guardian.user_id:
+        return None
+    number = norm_phone(guardian.whatsapp) or norm_phone(guardian.phone)
+    if not number:
+        return "لا رقم له"
+    if not _free_username(number, guardian):
+        return f"الرقم {number} مستعمل لحساب آخر"
+    pin = _new_pin()
+    user = User(username=number, role=User.GUARDIAN, full_name=guardian.name[:150])
+    user.set_password(pin)
+    user.save()
+    guardian.user, guardian.pin, guardian.sent_at = user, pin, None
+    guardian.save(update_fields=["user", "pin", "sent_at"])
+    return None
+
+
+def guardian_message(guardian, children, site_url):
+    lines = [
+        "السلام عليكم ورحمة الله وبركاته،",
+        "تحية طيبة من إدارة مدارس المعارف الحرة.",
+        "",
+        "يسرنا إبلاغكم بأنه تم إنشاء حساب خاص بكم على موقع المدرسة لمتابعة:",
+    ]
+    for s in children:
+        parts = [s.full_name or s.username, str(s.section or s.classe or "")]
+        if s.matricule:
+            parts.append(f"رقم القيد: {s.matricule}")
+        lines.append("• " + " — ".join(p for p in parts if p))
+    lines += [
+        "",
+        "يمكنكم من خلال هذا الحساب الاطلاع في أي وقت على النقاط والغياب والملاحظات العامة الخاصة بهم.",
+        "",
+        f"🌐 رابط الموقع: {site_url}",
+        f"👤 اسم المستخدم: {guardian.user.username if guardian.user_id else ''}",
+        f"🔑 الرمز السري: {guardian.pin}",
+        "",
+        "نرجو الاحتفاظ بهذه البيانات وعدم مشاركتها مع غيركم.",
+        "مع خالص التحية والتقدير،",
+        SIGNATURE,
+    ]
+    return "\n".join(lines)
+
+
+def _wa_url(number, text):
+    from urllib.parse import quote
+    from .models import wa_link_for
+    link = wa_link_for(number)
+    return f"{link}?text={quote(text)}" if link else ""
+
+
+@admin_required
+def guardian_accounts(request):
+    show = request.GET.get("show") if request.GET.get("show") in ("todo", "sent", "all") else "todo"
+    site_url = request.build_absolute_uri("/").rstrip("/")
+    rows = []
+    qs = (Guardian.objects.annotate(n=Count("students", filter=Q(students__is_active=True)))
+          .filter(n__gt=0).select_related("user").order_by("id"))
+    counts = {"all": 0, "todo": 0, "sent": 0, "no_account": 0}
+    for g in qs:
+        counts["all"] += 1
+        counts["sent" if g.sent_at else "todo"] += 1
+        if not g.user_id:
+            counts["no_account"] += 1
+        if (show == "todo" and g.sent_at) or (show == "sent" and not g.sent_at):
+            continue
+        children = _children(g)
+        options = []
+        for s in children:
+            for n in (norm_phone(s.wa_number), norm_phone(s.guardian_phone)):
+                if n and n not in options:
+                    options.append(n)
+        wa_children = {norm_phone(s.wa_number) for s in children if norm_phone(s.wa_number)}
+        target = norm_phone(g.whatsapp) or norm_phone(g.phone)
+        text = guardian_message(g, children, site_url) if g.user_id and g.pin else ""
+        rows.append({
+            "g": g, "children": children, "options": options, "target": target,
+            "differs": len(wa_children) > 1,
+            "mismatch": bool(g.user_id and target and g.user.username != target),
+            "text": text, "wa_url": _wa_url(target, text) if text else "",
+        })
+    return render(request, "quiz/guardians/accounts.html", {
+        "rows": rows, "show": show, "counts": counts, "site_url": site_url,
+    })
+
+
+@admin_required
+@require_POST
+def guardian_accounts_create(request):
+    made, problems = 0, []
+    for g in Guardian.objects.annotate(n=Count("students")).filter(n__gt=0, user__isnull=True):
+        err = ensure_account(g)
+        if err:
+            problems.append(f"{g} ({err})")
+        else:
+            made += 1
+    messages.success(request, f"تم إنشاء {made} حساب.")
+    if problems:
+        messages.error(request, "لم يُنشأ حساب لـ: " + "، ".join(problems[:20]))
+    return redirect("guardian_accounts")
+
+
+@admin_required
+@require_POST
+def guardian_account_update(request, pk):
+    g = get_object_or_404(Guardian.objects.select_related("user"), pk=pk)
+    action = request.POST.get("action")
+    if action == "number":
+        number = norm_phone(request.POST.get("number"))
+        if not number:
+            messages.error(request, "رقم غير صحيح.")
+        elif not _free_username(number, g):
+            messages.error(request, f"الرقم {number} مستعمل لحساب آخر.")
+        else:
+            g.whatsapp = number
+            g.save(update_fields=["whatsapp"])
+            if g.user_id and g.user.username != number:
+                g.user.username = number
+                g.user.save(update_fields=["username"])
+                g.sent_at = None
+                g.save(update_fields=["sent_at"])
+            messages.success(request, f"رقم واتساب {g} هو الآن {number}، وهو اسم المستخدم.")
+    elif action == "pin" and g.user_id:
+        g.pin = _new_pin()
+        g.user.set_password(g.pin)
+        g.user.is_active = True
+        g.user.save()
+        g.sent_at = None
+        g.save(update_fields=["pin", "sent_at"])
+        messages.success(request, f"رمز سري جديد لـ {g}. أرسله من جديد.")
+    elif action == "sent":
+        from django.utils import timezone
+        g.sent_at = timezone.now()
+        g.save(update_fields=["sent_at"])
+        if request.headers.get("x-requested-with") == "fetch":
+            from django.http import JsonResponse
+            return JsonResponse({"ok": True})
+    elif action == "unsent":
+        g.sent_at = None
+        g.save(update_fields=["sent_at"])
+    elif action == "create":
+        err = ensure_account(g)
+        if err:
+            messages.error(request, f"لم يُنشأ الحساب: {err}.")
+    show = request.POST.get("show", "todo")
+    return redirect(reverse("guardian_accounts") + "?" + urlencode({"show": show}) + f"#a{g.pk}")

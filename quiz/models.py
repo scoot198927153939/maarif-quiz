@@ -61,6 +61,7 @@ class User(AbstractUser):
     SUPERVISOR = "supervisor"
     LIBRARIAN = "librarian"
     RECORDER = "recorder"
+    GUARDIAN = "guardian"
     ROLE_CHOICES = [
         (ADMIN, "مشرف"),
         (TEACHER, "أستاذ"),
@@ -68,6 +69,7 @@ class User(AbstractUser):
         (SUPERVISOR, "مراقب"),
         (LIBRARIAN, "مسؤول المكتبة"),
         (RECORDER, "مسجّل الدروس"),
+        (GUARDIAN, "وكيل"),
     ]
 
     role = models.CharField("الدور", max_length=10, choices=ROLE_CHOICES, default=STUDENT)
@@ -145,6 +147,10 @@ class User(AbstractUser):
     @property
     def is_recorder(self):
         return self.role == self.RECORDER and not self.is_superuser
+
+    @property
+    def is_guardian(self):
+        return self.role == self.GUARDIAN and not self.is_superuser
 
     @property
     def wa_number(self):
@@ -1101,6 +1107,12 @@ class Guardian(models.Model):
     whatsapp = models.CharField("الواتساب", max_length=30, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     confirmed_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    # حساب الدخول: اسم المستخدم رقم الواتساب، والرمز السري 4 أرقام يُحفظ هنا حتى يُرسل للوكيل،
+    # ويُمحى إذا غيّره الوكيل بنفسه
+    user = models.OneToOneField(User, null=True, blank=True, on_delete=models.SET_NULL,
+                                related_name="guardian_profile", verbose_name="الحساب")
+    pin = models.CharField("الرمز السري الأولي", max_length=4, blank=True)
+    sent_at = models.DateTimeField("أُرسلت البيانات", null=True, blank=True)
 
     class Meta:
         ordering = ["id"]

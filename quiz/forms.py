@@ -1,4 +1,5 @@
 from django import forms
+from django.contrib.auth.forms import AuthenticationForm
 
 from .models import Classe, Exam, Question, Subject, User
 
@@ -212,3 +213,33 @@ class PasswordChangeForm(forms.Form):
         self.user.must_change_password = False
         self.user.save(update_fields=["password", "must_change_password"])
         return self.user
+
+
+# حساب الوكيل رمزه 4 أرقام فقط: بعد عدد من المحاولات الخاطئة يُوقف الدخول إليه مؤقتا
+LOCK_FAILURES = 5
+LOCK_MINUTES = 15
+
+
+class LoginForm(AuthenticationForm):
+    error_messages = {
+        **AuthenticationForm.error_messages,
+        "invalid_login": "اسم المستخدم أو كلمة المرور غير صحيحة.",
+        "locked": f"أُوقف الدخول إلى هذا الحساب {LOCK_MINUTES} دقيقة بسبب محاولات خاطئة متكررة. حاول لاحقا.",
+    }
+
+    def clean(self):
+        username = (self.cleaned_data.get("username") or "").strip()
+        account = User.objects.filter(username=username, role=User.GUARDIAN).first() if username else None
+        if account:
+            from django.utils import timezone
+            from .models import ActivityLog
+            since = timezone.now() - timezone.timedelta(minutes=LOCK_MINUTES)
+            last_ok = (ActivityLog.objects.filter(user=account, kind=ActivityLog.LOGIN)
+                       .order_by("-created_at").values_list("created_at", flat=True).first())
+            if last_ok and last_ok > since:
+                since = last_ok
+            fails = ActivityLog.objects.filter(user=account, kind=ActivityLog.FAILED,
+                                               created_at__gt=since).count()
+            if fails >= LOCK_FAILURES:
+                raise forms.ValidationError(self.error_messages["locked"], code="locked")
+        return super().clean()
