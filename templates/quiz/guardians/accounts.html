@@ -24,6 +24,11 @@
   <button class="btn primary">➕ إنشاء الحسابات</button>
 </form>
 {% endif %}
+<form method="get" class="inline-form">
+  <input type="search" name="q" value="{{ q }}" placeholder="ابحث برقم القيد أو اسم التلميذ (أو رقم الوكيل)" style="flex:1;min-width:240px" autofocus>
+  <button class="btn primary">🔎 بحث</button>{% if q %} <a class="btn" href="?show=todo">✖ إلغاء البحث</a>{% endif %}
+</form>
+{% if q %}<p class="muted">نتائج البحث عن «{{ q }}»: {{ rows|length }} وكيل.</p>{% endif %}
 <nav class="gd-tabs">
   <a href="?show=todo" class="{% if show == 'todo' %}on{% endif %}">📤 لم تُرسل ({{ counts.todo }})</a>
   <a href="?show=sent" class="{% if show == 'sent' %}on{% endif %}">✅ أُرسلت ({{ counts.sent }})</a>
@@ -41,11 +46,11 @@
       <span>🔑 {% if g.pin %}<b dir="ltr">{{ g.pin }}</b>{% else %}<span class="muted">غيّره الوكيل بنفسه</span>{% endif %}</span>
     {% else %}
       <span class="badge ko">لا حساب بعد</span>
-      <form method="post" action="{% url 'guardian_account_update' g.id %}">{% csrf_token %}<input type="hidden" name="show" value="{{ show }}"><button class="btn small" name="action" value="create">➕ إنشاء</button></form>
+      <form method="post" action="{% url 'guardian_account_update' g.id %}">{% csrf_token %}<input type="hidden" name="show" value="{{ show }}"><input type="hidden" name="q" value="{{ q }}"><button class="btn small" name="action" value="create">➕ إنشاء</button></form>
     {% endif %}
     {% if r.differs %}<span class="badge warn">⚠️ أرقام الواتساب مختلفة: اختر الرقم الصحيح</span>{% endif %}
     {% if r.mismatch %}<span class="badge warn">⚠️ اسم المستخدم لا يطابق رقم الواتساب</span>{% endif %}
-    <form method="post" action="{% url 'guardian_account_update' g.id %}">{% csrf_token %}<input type="hidden" name="show" value="{{ show }}">
+    <form method="post" action="{% url 'guardian_account_update' g.id %}">{% csrf_token %}<input type="hidden" name="show" value="{{ show }}"><input type="hidden" name="q" value="{{ q }}">
       <label>📱 واتساب الوكيل
       <select name="number" dir="ltr">
         {% for n in r.options %}<option value="{{ n }}" {% if n == r.target %}selected{% endif %}>{{ n }}</option>{% endfor %}
@@ -60,8 +65,8 @@
   <div class="ac-row" style="margin-top:.4rem">
     {% if r.wa_url %}<a class="btn primary small js-send" href="{{ r.wa_url }}" target="_blank" data-url="{% url 'guardian_account_update' g.id %}">💬 إرسال إلى {{ r.target }}</a>{% elif g.user and not g.pin %}<span class="muted">الوكيل غيّر رمزه؛ لإرسال رمز جديد اضغط «رمز جديد».</span>{% endif %}
     {% if g.sent_at %}<span class="badge ok">✅ أُرسلت {{ g.sent_at|date:"Y-m-d H:i" }}</span>
-      <form method="post" action="{% url 'guardian_account_update' g.id %}">{% csrf_token %}<input type="hidden" name="show" value="{{ show }}"><button class="btn small" name="action" value="unsent">↺ لم تُرسل</button></form>{% endif %}
-    {% if g.user %}<form method="post" action="{% url 'guardian_account_update' g.id %}" onsubmit="return confirm('إنشاء رمز سري جديد؟ الرمز القديم لن يعمل.')">{% csrf_token %}<input type="hidden" name="show" value="{{ show }}"><button class="btn small" name="action" value="pin">🔄 رمز جديد</button></form>{% endif %}
+      <form method="post" action="{% url 'guardian_account_update' g.id %}">{% csrf_token %}<input type="hidden" name="show" value="{{ show }}"><input type="hidden" name="q" value="{{ q }}"><button class="btn small" name="action" value="unsent">↺ لم تُرسل</button></form>{% endif %}
+    {% if g.user %}<form method="post" action="{% url 'guardian_account_update' g.id %}" onsubmit="return confirm('إنشاء رمز سري جديد؟ الرمز القديم لن يعمل.')">{% csrf_token %}<input type="hidden" name="show" value="{{ show }}"><input type="hidden" name="q" value="{{ q }}"><button class="btn small" name="action" value="pin">🔄 رمز جديد</button></form>{% endif %}
   </div>
 </div>
 {% endwith %}{% empty %}<div class="card empty"><p>لا أحد هنا.</p></div>{% endfor %}

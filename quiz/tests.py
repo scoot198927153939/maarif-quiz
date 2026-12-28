@@ -1767,3 +1767,18 @@ class GuardianAccountsMigrationTests(TestCase):
         g.refresh_from_db()
         self.assertEqual(g.user.username, "44556677")
         self.assertTrue(g.user.check_password(g.pin))
+
+
+class GuardianAccountsSearchTests(GuardianAccountsTests):
+    def test_search(self):
+        from .models import Guardian
+        other = Guardian.objects.create(name="آخر", whatsapp="22002200")
+        User.objects.filter(pk=self.other.pk).update(guardian=other)
+        self.client.post(reverse("guardian_accounts_create"))
+        url = reverse("guardian_accounts")
+        r = self.client.get(url, {"q": "101"})
+        self.assertContains(r, "احمد محمد سالم")
+        self.assertNotContains(r, "22002200")
+        r = self.client.get(url, {"q": "فاطمة"})
+        self.assertContains(r, "44556677")
+        self.assertEqual(len(r.context["rows"]), 1)
