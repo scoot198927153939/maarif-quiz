@@ -231,6 +231,7 @@ def guardians_confirm(request):
         guardian = _new_guardian(request, students, name)
     User.objects.filter(pk__in=[s.pk for s in students]).update(guardian=guardian)
     _cleanup()
+    ensure_account(guardian)
     messages.success(request, f"تم تأكيد وكيل {guardian} لـ {len(students)} تلميذ.")
     return _back(request)
 
@@ -247,6 +248,7 @@ def guardians_singles(request):
             continue
         g = _new_guardian(request, [s], father_guess(s.full_name))
         User.objects.filter(pk=s.pk).update(guardian=g)
+        ensure_account(g)
         n += 1
     messages.success(request, f"تم تسجيل {n} وكيل لكل منهم تلميذ واحد.")
     return _back(request, "singles")
