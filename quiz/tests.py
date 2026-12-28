@@ -1782,3 +1782,24 @@ class GuardianAccountsSearchTests(GuardianAccountsTests):
         r = self.client.get(url, {"q": "فاطمة"})
         self.assertContains(r, "44556677")
         self.assertEqual(len(r.context["rows"]), 1)
+
+
+class ParentAllAssessmentsTests(TestCase):
+    def test_all_assessments_listed(self):
+        from .models import Grade, GradeAssessment, Guardian
+        g = Guardian.objects.create(whatsapp="44556677")
+        st = User.objects.create_user("101", password="x", role=User.STUDENT, matricule="101", guardian=g,
+                                      classe=Classe.objects.get(code="1AS"))
+        a1 = GradeAssessment.objects.first() or GradeAssessment.objects.create(name="اختبار 1")
+        a2 = GradeAssessment.objects.create(name="اختبار 2", order=9)
+        a3 = GradeAssessment.objects.create(name="اختبار 3", order=10)
+        Grade.objects.create(assessment=a1, student=st, subject="MATH", score=14)
+        Grade.objects.create(assessment=a2, student=st, subject="SN", score=11)
+        g.user = User.objects.create_user("44556677", password="1234", role=User.GUARDIAN)
+        g.save()
+        self.client.login(username="44556677", password="1234")
+        r = self.client.get(reverse("parent_child", args=[st.id]))
+        self.assertContains(r, a1.name)
+        self.assertContains(r, "اختبار 2")
+        self.assertContains(r, "اختبار 3")
+        self.assertContains(r, "لم تُسجَّل نقاط هذا الاختبار بعد")
