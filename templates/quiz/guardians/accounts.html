@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}حسابات الوكلاء{% endblock %}
+{% block head %}
+<style>
+  .ac-card { background:#fff; border:1px solid #d5dfdb; border-right:6px solid #1f6f5c; border-radius:12px; padding:12px; margin-bottom:12px; }
+  .ac-card.sent { border-right-color:#9aa5a1; opacity:.85; }
+  .ac-card.warn { border-right-color:#e0a43a; }
+  .ac-row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .ac-row form { display:flex; gap:4px; align-items:center; }
+  .ac-msg { white-space:pre-wrap; background:#f6faf8; border:1px dashed #cfdcd7; border-radius:8px; padding:8px; font-size:.9rem; margin:.5rem 0; }
+  .gd-tabs { display:flex; gap:6px; flex-wrap:wrap; margin:1rem 0; }
+  .gd-tabs a { padding:.45rem .9rem; border-radius:999px; background:#eef3f1; color:inherit; text-decoration:none; }
+  .gd-tabs a.on { background:#1f6f5c; color:#fff; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-head"><h1>🔑 حسابات الوكلاء</h1>
+  <div class="actions"><a class="btn" href="{% url 'guardians_home' %}?tab=confirmed">↩ فرز الوكلاء</a></div>
+</div>
+<p class="muted">اسم المستخدم هو رقم واتساب الوكيل، والرمز السري 4 أرقام. زر «💬 إرسال» يفتح واتساب والرسالة جاهزة، ولا تخرج إلا عندما تضغط إرسال في واتساب. بعد 5 محاولات دخول خاطئة يُوقف الحساب 15 دقيقة.</p>
+{% if counts.no_account %}
+<form method="post" action="{% url 'guardian_accounts_create' %}" class="card" onsubmit="return confirm('إنشاء {{ counts.no_account }} حساب؟')">
+  {% csrf_token %}<b>{{ counts.no_account }} وكيل مؤكد بلا حساب.</b>
+  <button class="btn primary">➕ إنشاء الحسابات</button>
+</form>
+{% endif %}
+<nav class="gd-tabs">
+  <a href="?show=todo" class="{% if show == 'todo' %}on{% endif %}">📤 لم تُرسل ({{ counts.todo }})</a>
+  <a href="?show=sent" class="{% if show == 'sent' %}on{% endif %}">✅ أُرسلت ({{ counts.sent }})</a>
+  <a href="?show=all" class="{% if show == 'all' %}on{% endif %}">الكل ({{ counts.all }})</a>
+</nav>
+{% for r in rows %}{% with g=r.g %}
+<div class="ac-card{% if g.sent_at %} sent{% elif r.differs or r.mismatch %} warn{% endif %}" id="a{{ g.id }}">
+  <div class="ac-row">
+    <b>{{ g.name|default:"وكيل" }} <small class="muted">#{{ g.id }}</small></b>
+    {% for s in r.children %}<span class="pill">{{ s.full_name|default:s.username }} · <span dir="ltr">{{ s.section|default:"" }}</span> · {{ s.matricule }}</span>{% endfor %}
+  </div>
+  <div class="ac-row" style="margin-top:.5rem">
+    {% if g.user %}
+      <span>👤 <b dir="ltr">{{ g.user.username }}</b></span>
+      <span>🔑 {% if g.pin %}<b dir="ltr">{{ g.pin }}</b>{% else %}<span class="muted">غيّره الوكيل بنفسه</span>{% endif %}</span>
+    {% else %}
+      <span class="badge ko">لا حساب بعد</span>
+      <form method="post" action="{% url 'guardian_account_update' g.id %}">{% csrf_token %}<input type="hidden" name="show" value="{{ show }}"><button class="btn small" name="action" value="create">➕ إنشاء</button></form>
+    {% endif %}
+    {% if r.differs %}<span class="badge warn">⚠️ أرقام الواتساب مختلفة: اختر الرقم الصحيح</span>{% endif %}
+    {% if r.mismatch %}<span class="badge warn">⚠️ اسم المستخدم لا يطابق رقم الواتساب</span>{% endif %}
+    <form method="post" action="{% url 'guardian_account_update' g.id %}">{% csrf_token %}<input type="hidden" name="show" value="{{ show }}">
+      <label>📱 واتساب الوكيل
+      <select name="number" dir="ltr">
+        {% for n in r.options %}<option value="{{ n }}" {% if n == r.target %}selected{% endif %}>{{ n }}</option>{% endfor %}
+        {% if r.target and r.target not in r.options %}<option value="{{ r.target }}" selected>{{ r.target }}</option>{% endif %}
+      </select></label>
+      <button class="btn small" name="action" value="number">💾</button>
+    </form>
+  </div>
+  {% if r.wa_url %}
+  <details><summary class="muted">عرض الرسالة</summary><div class="ac-msg">{{ r.text }}</div></details>
+  {% endif %}
+  <div class="ac-row" style="margin-top:.4rem">
+    {% if r.wa_url %}<a class="btn primary small js-send" href="{{ r.wa_url }}" target="_blank" data-url="{% url 'guardian_account_update' g.id %}">💬 إرسال إلى {{ r.target }}</a>{% elif g.user and not g.pin %}<span class="muted">الوكيل غيّر رمزه؛ لإرسال رمز جديد اضغط «رمز جديد».</span>{% endif %}
+    {% if g.sent_at %}<span class="badge ok">✅ أُرسلت {{ g.sent_at|date:"Y-m-d H:i" }}</span>
+      <form method="post" action="{% url 'guardian_account_update' g.id %}">{% csrf_token %}<input type="hidden" name="show" value="{{ show }}"><button class="btn small" name="action" value="unsent">↺ لم تُرسل</button></form>{% endif %}
+    {% if g.user %}<form method="post" action="{% url 'guardian_account_update' g.id %}" onsubmit="return confirm('إنشاء رمز سري جديد؟ الرمز القديم لن يعمل.')">{% csrf_token %}<input type="hidden" name="show" value="{{ show }}"><button class="btn small" name="action" value="pin">🔄 رمز جديد</button></form>{% endif %}
+  </div>
+</div>
+{% endwith %}{% empty %}<div class="card empty"><p>لا أحد هنا.</p></div>{% endfor %}
+<script>
+document.querySelectorAll(".js-send").forEach(a => a.addEventListener("click", () => {
+  const fd = new FormData(); fd.append("action", "sent");
+  fd.append("csrfmiddlewaretoken", "{{ csrf_token }}");
+  fetch(a.dataset.url, {method: "POST", body: fd, headers: {"X-Requested-With": "fetch"}}).then(() => {
+    const card = a.closest(".ac-card"); card.classList.add("sent");
+    a.insertAdjacentHTML("afterend", ' <span class="badge ok">✅ أُرسلت الآن</span>');
+  });
+}));
+</script>
+{% endblock %}

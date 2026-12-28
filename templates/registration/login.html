@@ -15,7 +15,7 @@
   </div>
   <div class="card login-card">
     <h2>تسجيل الدخول</h2>
-    {% if form.errors %}<div class="msg error">اسم المستخدم أو كلمة المرور غير صحيحة.</div>{% endif %}
+    {% if form.errors %}<div class="msg error">{% if form.non_field_errors %}{{ form.non_field_errors.0 }}{% else %}اسم المستخدم أو كلمة المرور غير صحيحة.{% endif %}</div>{% endif %}
     <form method="post">
       {% csrf_token %}
       <label>اسم المستخدم<input type="text" name="username" autofocus required value="{{ form.username.value|default:'' }}"></label>

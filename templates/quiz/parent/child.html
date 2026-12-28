@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}{{ student.full_name|default:student.username }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ student.full_name|default:student.username }}</h1>
+  <div class="actions">
+    {% for s in siblings %}<a class="btn small" href="{% url 'parent_child' s.id %}">{{ s.full_name|default:s.username }}</a>{% endfor %}
+    <a class="btn small" href="{% url 'parent_home' %}">↩ كل التلاميذ</a>
+  </div>
+</div>
+<p class="muted"><span dir="ltr">{{ student.section|default:student.classe|default:"" }}</span>{% if student.matricule %} · رقم القيد {{ student.matricule }}{% endif %}</p>
+
+<h2>📝 النقاط</h2>
+{% for x in assessments %}
+  <div class="card">
+    <h3 style="margin-top:0">{{ x.a.name }}{% if x.avg is not None %} <span class="badge ok">المعدل: {{ x.avg }} / 20</span>{% endif %}</h3>
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>المادة</th><th>النقطة / 20</th><th>ملاحظة</th></tr></thead>
+      <tbody>{% for r in x.rows %}<tr><td>{{ r.name }}</td><td><b>{% if r.score is None %}—{% else %}{{ r.score|floatformat:-2 }}{% endif %}</b></td><td>{{ r.note }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </div>
+{% empty %}<p class="card muted">لم تُسجَّل نقاط بعد.</p>{% endfor %}
+
+{% if attempts %}
+<h2>💻 الامتحانات على الموقع</h2>
+<div class="table-wrap"><table class="table">
+  <thead><tr><th>الامتحان</th><th>المادة</th><th>النقطة</th><th>التاريخ</th></tr></thead>
+  <tbody>{% for t in attempts %}<tr><td>{{ t.exam.title }}</td><td>{{ t.exam.subject }}</td><td><b>{{ t.score|floatformat:-2 }} / {{ t.total|floatformat:-2 }}</b></td><td>{{ t.submitted_at|date:"Y-m-d" }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endif %}
+
+<h2>🗓️ الحضور</h2>
+<div class="stats">
+  <div class="stat"><b style="color:#b42318">{{ month_totals.absent }}</b><span>غياب في {{ month_label }}</span></div>
+  <div class="stat"><b style="color:#9a5b00">{{ month_totals.late }}</b><span>تأخر في {{ month_label }}</span></div>
+  <div class="stat"><b>{{ totals.absent }}</b><span>غياب منذ بداية السنة</span></div>
+  <div class="stat"><b>{{ totals.late }}</b><span>تأخر منذ بداية السنة</span></div>
+</div>
+{% if events %}
+<div class="table-wrap"><table class="table">
+  <thead><tr><th>اليوم</th><th>الحصة</th><th>الحالة</th></tr></thead>
+  <tbody>{% for e in events %}<tr style="{% if e.status == 'A' %}background:#fef3f2{% endif %}"><td>{{ e.day_label }}</td><td>{{ e.get_session_display }}{% if e.times %} <small class="muted" dir="ltr">({{ e.times.0 }}–{{ e.times.1 }})</small>{% endif %}</td><td>{{ e.get_status_display }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% else %}<p class="card muted">لا غياب ولا تأخر مسجل. 👍</p>{% endif %}
+
+<h2>💬 الملاحظات</h2>
+{% for n in notes %}
+  <div class="card"><small class="muted">{{ n.date|date:"Y-m-d" }}</small><div>{{ n.text|linebreaksbr }}</div></div>
+{% empty %}<p class="card muted">لا توجد ملاحظات.</p>{% endfor %}
+{% endblock %}

@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}متابعة التلاميذ{% endblock %}
+{% block head %}
+<style>
+  .pr-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:12px; }
+  .pr-card { display:block; background:#fff; border:1px solid #d5dfdb; border-radius:14px; padding:16px; color:inherit; text-decoration:none; }
+  .pr-card:hover { box-shadow:0 4px 14px rgba(0,0,0,.08); }
+  .pr-card h2 { margin:0 0 .2rem; font-size:1.25rem; }
+  .pr-nums { display:flex; gap:8px; flex-wrap:wrap; margin-top:.6rem; }
+</style>
+{% endblock %}
+{% block content %}
+<h1>👪 متابعة التلاميذ</h1>
+<p class="muted">مرحبا بكم. اختاروا اسم التلميذ للاطلاع على النقاط والغياب والملاحظات.</p>
+<div class="pr-grid">
+{% for s in children %}
+  <a class="pr-card" href="{% url 'parent_child' s.id %}">
+    <h2>{{ s.full_name|default:s.username }}</h2>
+    <div class="muted"><span dir="ltr">{{ s.section|default:s.classe|default:"" }}</span>{% if s.matricule %} · رقم القيد {{ s.matricule }}{% endif %}</div>
+    <div class="pr-nums">
+      <span class="badge {% if s.month.absent %}ko{% else %}ok{% endif %}">غياب {{ month_label }}: {{ s.month.absent }}</span>
+      <span class="badge {% if s.month.late %}warn{% endif %}">تأخر: {{ s.month.late }}</span>
+      <span class="badge">ملاحظات: {{ s.n_notes }}</span>
+      <span class="badge">نقاط مسجلة: {{ s.n_grades }}</span>
+    </div>
+  </a>
+{% empty %}
+  <div class="card empty"><p>لا يوجد تلميذ مرتبط بهذا الحساب. تواصلوا مع إدارة المدرسة.</p></div>
+{% endfor %}
+</div>
+{% endblock %}
