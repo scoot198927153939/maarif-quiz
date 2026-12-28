@@ -11,16 +11,17 @@
 <p class="muted"><span dir="ltr">{{ student.section|default:student.classe|default:"" }}</span>{% if student.matricule %} · رقم القيد {{ student.matricule }}{% endif %}</p>
 
 <h2>📝 النقاط</h2>
-{% for x in assessments %}
-  <div class="card">
-    <h3 style="margin-top:0">{{ x.a.name }}{% if x.avg is not None %} <span class="badge ok">المعدل: {{ x.avg }} / 20</span>{% endif %}</h3>
-    {% if x.empty %}<p class="muted">لم تُسجَّل نقاط هذا الاختبار بعد.</p>{% else %}
-    <div class="table-wrap"><table class="table">
-      <thead><tr><th>المادة</th><th>النقطة / 20</th><th>ملاحظة</th></tr></thead>
-      <tbody>{% for r in x.rows %}<tr><td>{{ r.name }}</td><td><b>{% if r.score is None %}—{% else %}{{ r.score|floatformat:-2 }}{% endif %}</b></td><td>{{ r.note }}</td></tr>{% endfor %}</tbody>
-    </table></div>{% endif %}
-  </div>
-{% empty %}<p class="card muted">لم تُسجَّل نقاط بعد.</p>{% endfor %}
+<div class="table-wrap"><table class="table" style="text-align:center">
+  <thead>
+    <tr><th colspan="{{ assessments|length|add:1 }}" style="text-align:right;font-weight:600">
+      رقم القيد: <b>{{ student.matricule|default:"—" }}</b> &nbsp;·&nbsp; اسم التلميذ: <b>{{ student.full_name|default:student.username }}</b> &nbsp;·&nbsp; القسم: <b dir="ltr">{{ student.section|default:student.classe|default:"" }}</b>
+    </th></tr>
+    <tr><th>المواد</th>{% for a in assessments %}<th style="text-align:center">{{ a.name }}</th>{% endfor %}</tr>
+  </thead>
+  <tbody>{% for r in grade_rows %}
+    <tr><td style="text-align:right">{{ r.name }}</td>{% for c in r.cells %}<td style="text-align:center"><b>{% if c is None %}—{% else %}{{ c|floatformat:-2 }}{% endif %}</b></td>{% endfor %}</tr>
+  {% empty %}<tr><td class="muted">لا توجد مواد.</td></tr>{% endfor %}</tbody>
+</table></div>
 
 {% if attempts %}
 <h2>💻 الامتحانات على الموقع</h2>
