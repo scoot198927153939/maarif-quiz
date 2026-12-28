@@ -1625,3 +1625,69 @@ class GradesTests(TestCase):
         self.assertIn("مسؤول الشؤون الطلابية: محمد اسحاق", text)
         self.assertEqual(rows[1]["link"], "")  # مريم بلا رقم
         self.assertEqual(resp.context["n_ready"], 1)
+
+
+class GuardiansTests(TestCase):
+    def setUp(self):
+        from .models import Section
+        self.admin = User.objects.create_user("adm", password="x", role=User.ADMIN)
+        c1 = Classe.objects.get(code="1AS")
+        sec = Section.objects.filter(classe=c1).first() or Section.objects.create(classe=c1, code="1AS1")
+
+        def st(m, name, phone="", wa=""):
+            return User.objects.create_user(m, password="x", role=User.STUDENT, section=sec, matricule=m,
+                                            full_name=name, guardian_phone=phone, guardian_phone2=wa)
+        # إخوة برقمين، وأخ ثالث برقم واحد (بصيغة +222)
+        self.a = st("101", "احمد محمد سالم", "22334455", "44556677")
+        self.b = st("102", "فاطمة محمد سالم", "22 33 44 55", "44556677")
+        self.c = st("103", "سيد محمد سالم", "+222 22334455")
+        # اسم الأب نفسه برقم مختلف: احتمال فقط
+        self.d = st("104", "مريم بنت محمد سالم", "36000000")
+        self.e = st("105", "علي عبد الله", "47000000")
+        self.f = st("106", "خديجة احمدو", "")
+        self.client.login(username="adm", password="x")
+
+    def test_suggestions(self):
+        from . import guardians
+        data = guardians.build_suggestions()
+        self.assertEqual(len(data["groups"]), 1)
+        g = data["groups"][0]
+        shared = {m["s"].matricule: m["shared"] for m in g["members"]}
+        self.assertEqual(shared, {"101": 2, "102": 2, "103": 1})
+        self.assertEqual(g["level"], "جيد")
+        self.assertEqual([s.matricule for s in data["singles"]], ["104", "105"])
+        self.assertTrue(data["singles"][0].in_names)
+        self.assertEqual([s.matricule for s in data["nonumber"]], ["106"])
+        self.assertEqual(len(data["names"]), 1)
+        self.assertEqual({m["s"].matricule for m in data["names"][0]["members"]}, {"101", "102", "103", "104"})
+        for tab in guardians.TABS:
+            self.assertEqual(self.client.get(reverse("guardians_home") + f"?tab={tab}").status_code, 200)
+        self.assertEqual(self.client.get(reverse("guardians_export")).status_code, 200)
+
+    def test_confirm_split_merge(self):
+        from .models import Guardian
+        url = reverse("guardians_confirm")
+        self.client.post(url, {"students": [self.a.id, self.b.id], "name": "محمد سالم"})
+        g = Guardian.objects.get()
+        self.assertEqual(g.phone, "22334455")
+        self.assertEqual(set(g.students.values_list("matricule", flat=True)), {"101", "102"})
+        # الثالث لم يؤكَّد فيبقى مقترحا للإضافة إلى الوكيل نفسه
+        r = self.client.get(reverse("guardians_home"))
+        self.assertContains(r, "الإضافة تكون إليه")
+        self.client.post(reverse("guardians_singles"), {"skip_names": "1"})
+        self.assertFalse(User.objects.get(pk=self.d.pk).guardian_id)
+        self.assertTrue(User.objects.get(pk=self.e.pk).guardian_id)
+        upd = reverse("guardian_update", args=[g.id])
+        self.client.post(upd, {"action": "merge", "matricule": "105"})
+        self.assertEqual(Guardian.objects.count(), 1)
+        self.assertEqual(g.students.count(), 3)
+        self.client.post(upd, {"action": "remove", "student": self.e.id})
+        self.client.post(upd, {"action": "add", "matricule": "103"})
+        self.assertEqual(set(g.students.values_list("matricule", flat=True)), {"101", "102", "103"})
+        self.client.post(upd, {"action": "delete"})
+        self.assertFalse(Guardian.objects.exists())
+
+    def test_admin_only(self):
+        User.objects.create_user("t", password="x", role=User.TEACHER)
+        self.client.login(username="t", password="x")
+        self.assertNotEqual(self.client.get(reverse("guardians_home")).status_code, 200)

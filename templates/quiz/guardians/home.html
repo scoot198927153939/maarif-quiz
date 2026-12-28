@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block title %}الوكلاء{% endblock %}
+{% block head %}
+<style>
+  .gd-tabs { display:flex; gap:6px; flex-wrap:wrap; margin:1rem 0; }
+  .gd-tabs a { padding:.45rem .9rem; border-radius:999px; background:#eef3f1; color:inherit; text-decoration:none; }
+  .gd-tabs a.on { background:#1f6f5c; color:#fff; }
+  .gd-card { display:block; background:#fff; border:1px solid #d5dfdb; border-right:6px solid #e0a43a; border-radius:12px; padding:12px; margin-bottom:12px; }
+  .gd-card.strong { border-right-color:#16794a; }
+  .gd-card.big { border-right-color:#b42318; }
+  .gd-head { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:.5rem; }
+  .gd-level { font-weight:700; padding:.1rem .7rem; border-radius:999px; background:#fdf2e0; color:#9a5b00; }
+  .gd-level.lv-قوي { background:#e3f4e9; color:#16794a; }
+  .gd-level.lv-احتمال { background:#eceff1; color:#555; }
+  .gd-table td, .gd-table th { padding:6px 8px; }
+  .gd-ops { display:flex; gap:6px; flex-wrap:wrap; margin-top:.5rem; }
+  .gd-ops form { display:flex; gap:4px; }
+  .gd-ops input { width:9rem; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-head"><h1>👪 الوكلاء: فرز التلاميذ حسب الوكيل</h1>
+  <div class="actions"><a class="btn" href="{% url 'guardians_export' %}">⬇ تنزيل الفرز (Excel)</a></div>
+</div>
+<div class="stats">
+  <div class="stat"><b>{{ stats.students }}</b><span>تلميذ</span></div>
+  <div class="stat"><b>{{ stats.with_guardian }}</b><span>تلميذ وكيله مؤكد</span></div>
+  <div class="stat"><b>{{ stats.guardians }}</b><span>وكيل مؤكد</span></div>
+  <div class="stat"><b>{{ stats.families }}</b><span>وكيل له أكثر من تلميذ</span></div>
+</div>
+<p class="muted">الموقع يقترح فقط، ولا يُعتمد شيء قبل تأكيدك. <b>قوي</b> = الإخوة يشتركون في الرقمين (هاتف الوكيل والواتساب)، <b>جيد</b> = يشتركون في رقم واحد، <b>احتمال</b> = اسم الأب متشابه فقط.</p>
+
+<nav class="gd-tabs">
+  <a href="?tab=suggest" class="{% if tab == 'suggest' %}on{% endif %}">📞 نفس الرقم ({{ groups|length }})</a>
+  <a href="?tab=names" class="{% if tab == 'names' %}on{% endif %}">👨 نفس اسم الأب ({{ names|length }})</a>
+  <a href="?tab=singles" class="{% if tab == 'singles' %}on{% endif %}">👤 تلميذ واحد للرقم ({{ singles|length }})</a>
+  <a href="?tab=nonumber" class="{% if tab == 'nonumber' %}on{% endif %}">❓ بدون رقم ({{ nonumber|length }})</a>
+  <a href="?tab=confirmed" class="{% if tab == 'confirmed' %}on{% endif %}">✅ المؤكدون ({{ stats.guardians }})</a>
+</nav>
+
+{% if tab == 'suggest' %}
+  <p class="muted">تلاميذ يشتركون في رقم هاتف أو واتساب ولم يُؤكَّدوا بعد. الأقوى أولا.</p>
+  {% for g in groups %}{% include "quiz/guardians/_group.html" %}{% empty %}<div class="card empty"><p>لا توجد مجموعات مقترحة بالأرقام.</p></div>{% endfor %}
+
+{% elif tab == 'names' %}
+  <p class="muted">تلاميذ لم يؤكد وكيلهم، اسم الأب والجد فيهم واحد، لكن أرقامهم مختلفة أو ناقصة. هذا احتمال فقط: تحقق قبل التأكيد، وأزل العلامة عمن ليس منهم.</p>
+  {% for g in names %}{% include "quiz/guardians/_group.html" %}{% empty %}<div class="card empty"><p>لا توجد أسماء متشابهة.</p></div>{% endfor %}
+
+{% elif tab == 'singles' %}
+  <p class="muted">رقم كل واحد من هؤلاء لا يشترك فيه تلميذ آخر، فوكيله غالبا له هذا التلميذ وحده. يمكنك تسجيلهم كلهم مرة واحدة، ثم دمج من يلزم لاحقا في «المؤكدون».</p>
+  {% if singles %}
+  <form method="post" action="{% url 'guardians_singles' %}" class="inline-form" onsubmit="return confirm('تسجيل وكيل لكل تلميذ من هؤلاء؟')">
+    {% csrf_token %}<input type="hidden" name="tab" value="singles">
+    <label><input type="checkbox" name="skip_names" value="1" checked> اترك من له اسم أب متشابه مع تلميذ آخر (👨) لأراجعه</label>
+    <button class="btn primary">✅ تسجيل وكيل لكل واحد منهم</button>
+  </form>
+  {% endif %}
+  <div class="table-wrap"><table class="table gd-table">
+    <thead><tr><th>#</th><th>رقم القيد</th><th>الاسم</th><th>الفصل</th><th>هاتف الوكيل</th><th>الواتساب</th><th></th></tr></thead>
+    <tbody>{% for s in singles %}
+      <tr><td>{{ forloop.counter }}</td><td>{{ s.matricule|default:"—" }}</td><td>{{ s.full_name|default:s.username }}</td>
+        <td dir="ltr">{{ s.section|default:s.classe|default:"" }}</td><td dir="ltr">{{ s.guardian_phone }}</td><td dir="ltr">{{ s.wa_number }}</td>
+        <td>{% if s.in_names %}<a class="badge warn" href="?tab=names">👨 اسم الأب متشابه</a>{% endif %}</td></tr>
+    {% empty %}<tr><td colspan="7" class="muted">لا أحد.</td></tr>{% endfor %}</tbody>
+  </table></div>
+
+{% elif tab == 'nonumber' %}
+  <p class="muted">هؤلاء ليس لهم هاتف وكيل ولا واتساب. أكمل أرقامهم في لائحة التلاميذ (Excel) أو من صفحة التلميذ، فيظهرون في الاقتراحات.</p>
+  <div class="table-wrap"><table class="table gd-table">
+    <thead><tr><th>#</th><th>رقم القيد</th><th>الاسم</th><th>الفصل</th><th></th></tr></thead>
+    <tbody>{% for s in nonumber %}
+      <tr><td>{{ forloop.counter }}</td><td>{{ s.matricule|default:"—" }}</td><td>{{ s.full_name|default:s.username }}</td>
+        <td dir="ltr">{{ s.section|default:s.classe|default:"" }}</td><td><a href="{% url 'user_edit' s.id %}">✏ إضافة الرقم</a></td></tr>
+    {% empty %}<tr><td colspan="5" class="muted">كل التلاميذ لهم رقم.</td></tr>{% endfor %}</tbody>
+  </table></div>
+
+{% else %}
+  <form method="get" class="inline-form"><input type="hidden" name="tab" value="confirmed">
+    <input type="search" name="q" value="{{ q }}" placeholder="بحث: اسم، رقم هاتف، رقم القيد"><button class="btn">🔎 بحث</button></form>
+  {% for g in confirmed %}
+  <div class="gd-card strong" id="v{{ g.id }}">
+    <form method="post" action="{% url 'guardian_update' g.id %}" class="gd-head">
+      {% csrf_token %}<input type="hidden" name="tab" value="confirmed"><input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="anchor" value="v{{ g.id }}">
+      <b>وكيل {{ g.id }}</b>
+      <input type="text" name="name" value="{{ g.name }}" placeholder="اسم الوكيل" maxlength="150">
+      <input type="text" name="phone" value="{{ g.phone }}" placeholder="الهاتف" dir="ltr" style="width:8rem">
+      <input type="text" name="whatsapp" value="{{ g.whatsapp }}" placeholder="الواتساب" dir="ltr" style="width:8rem">
+      <button class="btn small" name="action" value="rename">💾 حفظ</button>
+      {% if g.wa_link %}<a href="{{ g.wa_link }}" target="_blank">💬 واتساب</a>{% endif %}
+      <span class="badge">{{ g.n }} تلميذ</span>
+    </form>
+    <div class="table-wrap"><table class="table gd-table">
+      <tbody>{% for s in g.members %}
+        <tr><td>{{ s.matricule|default:"—" }}</td><td>{{ s.full_name|default:s.username }}</td><td dir="ltr">{{ s.section|default:"" }}</td>
+          <td dir="ltr">{{ s.guardian_phone }}</td><td dir="ltr">{{ s.wa_number }}</td>
+          <td><form method="post" action="{% url 'guardian_update' g.id %}">{% csrf_token %}
+            <input type="hidden" name="tab" value="confirmed"><input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="anchor" value="v{{ g.id }}">
+            <input type="hidden" name="student" value="{{ s.id }}"><button class="btn small" name="action" value="remove">✂ فصل</button></form></td></tr>
+      {% endfor %}</tbody>
+    </table></div>
+    <div class="gd-ops">
+      <form method="post" action="{% url 'guardian_update' g.id %}">{% csrf_token %}
+        <input type="hidden" name="tab" value="confirmed"><input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="anchor" value="v{{ g.id }}">
+        <input type="text" name="matricule" placeholder="رقم القيد" required><button class="btn small" name="action" value="add">➕ إضافة تلميذ</button></form>
+      <form method="post" action="{% url 'guardian_update' g.id %}">{% csrf_token %}
+        <input type="hidden" name="tab" value="confirmed"><input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="anchor" value="v{{ g.id }}">
+        <input type="text" name="matricule" placeholder="رقم قيد أخيه" required><button class="btn small" name="action" value="merge" title="يأخذ كل تلاميذ وكيل ذلك التلميذ">🔗 دمج مع وكيله</button></form>
+      <form method="post" action="{% url 'guardian_update' g.id %}" onsubmit="return confirm('إلغاء هذا الوكيل؟ يعود تلاميذه إلى الاقتراحات.')">{% csrf_token %}
+        <input type="hidden" name="tab" value="confirmed"><input type="hidden" name="q" value="{{ q }}">
+        <button class="btn small" name="action" value="delete">🗑 إلغاء الوكيل</button></form>
+    </div>
+  </div>
+  {% empty %}<div class="card empty"><p>{% if q %}لا نتيجة.{% else %}لم تؤكد أي وكيل بعد.{% endif %}</p></div>{% endfor %}
+{% endif %}
+{% endblock %}
