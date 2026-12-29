@@ -37,8 +37,9 @@ def _periods(year):
     out = []
     for i, name in enumerate(EVENING_PERIODS):
         start, end = evening_period_dates(year, i)
+        last = end - timezone.timedelta(days=1)
         out.append({"index": i, "name": name, "start": start, "end": end,
-                    "range": f"{start:%d/%m}–{end:%d/%m}"})
+                    "range": f"{start:%d/%m}–{last:%d/%m}"})
     return out
 
 
@@ -56,9 +57,10 @@ def _month_fees(students, year):
     return out
 
 
-def _month_due(fee, overrides, n):
-    """المطلوب في كل شهر: رسوم الشهر الخاصة إن وُجدت، وإلا الرسوم المعتادة."""
-    return [overrides.get(i, fee) for i in range(n)]
+def _month_due(fee, overrides, n, half_first=False):
+    """المطلوب في كل شهر: رسوم الشهر الخاصة إن وُجدت، وإلا الرسوم المعتادة
+    (ونصفها في الشهر الأول لأقسام الباكالوريا)."""
+    return [overrides.get(i, fee // 2 if half_first and i == 0 else fee) for i in range(n)]
 
 
 def _account_rows(group, year):
@@ -80,7 +82,7 @@ def _account_rows(group, year):
         fee = st.fee
         cells = by_student.get(st.id, [0] * len(periods))
         over = overrides.get(st.id, {})
-        month_due = _month_due(fee, over, len(periods))
+        month_due = _month_due(fee, over, len(periods), group.half_first_month)
         due = [i for i in _due_periods(st, periods, today) if month_due[i]]
         unpaid = [i for i in due if cells[i] < month_due[i]]
         expected = sum(month_due[i] for i in due)
@@ -127,8 +129,10 @@ def evening_account(request, group_id):
         except ValueError:
             messages.error(request, "اكتب الرسوم الشهرية رقماً، مثل 1500.")
         else:
-            group.save(update_fields=["monthly_fee"])
-            messages.success(request, f"الرسوم الشهرية للقسم {group}: {group.monthly_fee} أوقية.")
+            group.half_first_month = request.POST.get("half_first_month") == "1"
+            group.save(update_fields=["monthly_fee", "half_first_month"])
+            messages.success(request, f"الرسوم الشهرية للقسم {group}: {group.monthly_fee} أوقية"
+                                      + (f"، والشهر الأول (أكتوبر) {group.monthly_fee // 2}." if group.half_first_month else "."))
         return redirect(f"{reverse('evening_account', args=[group.id])}?year={year}")
     periods, rows, col_totals = _account_rows(group, year)
     grand = sum(col_totals)
@@ -308,7 +312,7 @@ def _pay_ctx(group, year, students, student, data, saved=None):
             per["special"] = i in over
             per["off"] = i in over and not over[i]
             per["custom"] = over[i] if i in over and over[i] else ""
-            per["due"] = over.get(i, student.fee)
+            per["due"] = over.get(i, student.fee // 2 if group.half_first_month and i == 0 else student.fee)
     recent = (EveningPayment.objects.filter(student__group=group, year=year)
               .select_related("student").order_by("-created_at")[:20])
     picked = set(data.getlist("months")) if data else set()

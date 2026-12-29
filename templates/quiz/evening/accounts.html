@@ -50,6 +50,7 @@
     <form method="post" class="inline-form" style="margin:0;align-items:end">
       {% csrf_token %}<input type="hidden" name="year" value="{{ year }}">
       <label>الرسوم الشهرية العامة للقسم<input type="number" name="monthly_fee" min="0" value="{{ group.monthly_fee }}" style="width:7rem"></label>
+      <label><span><input type="checkbox" name="half_first_month" value="1" {% if group.half_first_month %}checked{% endif %}> الشهر الأول (أكتوبر) نصف الرسوم</span></label>
       <button class="btn small">حفظ</button>
     </form>
     <small class="muted">تُطبَّق على كل تلميذ ليست له رسوم خاصة. الرسوم الخاصة بتلميذ تُكتب في صفحة الدفع.</small>

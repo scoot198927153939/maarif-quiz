@@ -1901,3 +1901,17 @@ class EveningBulkReceiptsTests(TestCase):
         self.assertEqual((p.student_id, p.amount, p.shares, str(p.paid_on)), (self.a.id, 3000, {2: 3000}, "2026-12-09"))
         self.assertTrue(EveningPayment.objects.filter(receipt_no="3724", student=self.b).exists())
         self.assertEqual(EveningPayment.objects.count(), 3)
+
+
+class EveningCalendarMonthsTests(TestCase):
+    def test_calendar_months_and_half_first_month(self):
+        import datetime
+        from .evening_accounts import _month_due, _periods
+        from .models import EveningGroup
+        p = _periods(2026)
+        self.assertEqual((p[2]["name"], p[2]["start"], p[2]["range"]), ("ديسمبر", datetime.date(2026, 12, 1), "01/12–31/12"))
+        self.assertEqual(p[3]["range"], "01/01–31/01")
+        self.assertTrue(EveningGroup.objects.create(code="7SNCS").half_first_month)
+        self.assertFalse(EveningGroup.objects.create(code="4ASCS").half_first_month)
+        self.assertEqual(_month_due(3000, {}, 3, True), [1500, 3000, 3000])
+        self.assertEqual(_month_due(3000, {0: 0}, 2, True), [0, 3000])
