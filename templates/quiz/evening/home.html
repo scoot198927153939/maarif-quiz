@@ -6,7 +6,8 @@
   <div class="actions">
     <a class="btn primary" href="{% url 'evening_teachers' %}">👨‍🏫 حضور الأساتذة اليوم</a>
     <a class="btn" href="{% url 'evening_teachers_monthly' %}">📅 الحضور الشهري للأساتذة</a>
-    {% if groups %}<a class="btn" href="{% url 'evening_accounts' %}">💰 المحاسبة</a>{% endif %}
+    {% if groups %}<a class="btn" href="{% url 'evening_accounts' %}">💰 المحاسبة</a>
+    <a class="btn" href="{% url 'evening_update' %}">🔄 تحديث بيانات التلاميذ من لائحة جديدة</a>{% endif %}
   </div>
 </div>
 <p class="muted">{{ today_label }} · هذه الصفحة يراها المدير فقط.</p>

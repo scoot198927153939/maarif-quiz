@@ -1805,3 +1805,69 @@ class ParentAllAssessmentsTests(TestCase):
         self.assertNotContains(r, "المعدل")
         rows = {x["name"]: x["cells"] for x in r.context["grade_rows"]}
         self.assertEqual(rows["الرياضيات"][:3], [14, None, None])
+
+
+class EveningUpdateTests(TestCase):
+    def setUp(self):
+        import datetime
+        from .models import EveningGroup, EveningPayment, EveningStudent
+        self.admin = User.objects.create_user("boss", password="x", role=User.ADMIN)
+        self.g7sn = EveningGroup.objects.get(code="G1_7SN")
+        self.g7sn.monthly_fee = 3000
+        self.g7sn.save()
+        mk = lambda **kw: EveningStudent.objects.create(registered_on=datetime.date(2026, 10, 15), **kw)
+        self.a = mk(group=self.g7sn, matricule="51", full_name="خديجة سيد الطاهر", guardian_phone="37673730", whatsapp="37673730")
+        self.a.ensure_account()
+        # أختان بنفس الهاتف: الاسم هو الذي يفرّق بينهما
+        self.b = mk(group=self.g7sn, matricule="52", full_name="صفية احمد محمود", guardian_phone="36303103")
+        self.c = mk(group=self.g7sn, matricule="53", full_name="احمد شريف بويه", guardian_phone="36303103")
+        self.d = mk(group=self.g7sn, matricule="54", full_name="تلميذ غائب عن اللائحة", guardian_phone="11112222")
+        self.e = mk(group=self.g7sn, matricule="55", full_name="محمد الامين محمد", guardian_phone="49729217")
+        EveningPayment.objects.create(student=self.a, year=2026, amount=3000, receipt_no="R1", months="0")
+        self.client.force_login(self.admin)
+
+    def test_preview_then_apply_keeps_payments_and_renames_group(self):
+        from .models import EveningGroup, EveningStudent
+        text = ("2055\tخديجة سيد الطاهر\t7SNCS\t37673730\t💬 37673730\n"
+                "2056\tصفية احمد محمود\t7SNCS\t36303103\t💬 36303103\n"
+                "2058\tاحمد شريف بوية\t7SNCS\t36303103\t💬 36303103\n"
+                "2057\tمحمد الأمين محمد عبدي\t7SNCS\t49729217\t💬 27705983\n"
+                "2090\tمحمد سيد محمد حوي\t7SNCS\t\t\n")
+        resp = self.client.post(reverse("evening_update"), {"text": text})
+        self.assertRedirects(resp, reverse("evening_update"))
+        resp = self.client.get(reverse("evening_update"))
+        self.assertContains(resp, "G1_7SN")
+        self.assertContains(resp, "تلميذ غائب عن اللائحة")
+        items = resp.context["items"]
+        self.assertEqual([it["student"] and it["student"].id for it in items], [self.a.id, self.b.id, self.c.id, self.e.id, None])
+        data = {"step": "apply", "deactivate": [str(self.d.id)]}
+        for it in items:
+            data[f"row_{it['i']}"] = str(it["student"].id) if it["student"] else "new"
+        self.client.post(reverse("evening_update"), data)
+        self.a.refresh_from_db()
+        self.assertEqual((self.a.matricule, self.a.group.code), ("2055", "7SNCS"))
+        self.assertEqual(self.a.group_id, self.g7sn.id)  # القسم نفسه أُعيدت تسميته فبقيت رسومه
+        self.assertEqual(self.a.payments.count(), 1)
+        self.assertEqual(self.a.user.username, "2055")
+        self.assertTrue(self.a.user.check_password("2055"))
+        self.c.refresh_from_db()
+        self.assertEqual((self.c.matricule, self.c.full_name), ("2058", "احمد شريف بوية"))
+        self.e.refresh_from_db()
+        self.assertEqual((self.e.matricule, self.e.whatsapp), ("2057", "27705983"))
+        self.assertTrue(EveningStudent.objects.filter(matricule="2090", group=self.g7sn).exists())
+        self.d.refresh_from_db()
+        self.assertFalse(self.d.is_active)
+        self.assertFalse(EveningGroup.objects.filter(code="G1_7SN").exists())
+
+    def test_nothing_changes_before_confirm(self):
+        self.client.post(reverse("evening_update"), {"text": "2055\tخديجة سيد الطاهر\t7SNCS\t37673730\t37673730"})
+        self.client.get(reverse("evening_update"))
+        self.a.refresh_from_db()
+        self.assertEqual(self.a.matricule, "51")
+
+    def test_video_class_from_new_group_codes(self):
+        from .models import EveningGroup, EveningStudent, Video
+        g = EveningGroup.objects.create(code="5MAFOR")
+        st = EveningStudent.objects.create(group=g, matricule="2031", full_name="س")
+        u = st.ensure_account()
+        self.assertEqual([c.code for c in Video.classes_for_student(u)], ["5MA"])
