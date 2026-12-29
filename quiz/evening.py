@@ -136,6 +136,8 @@ def import_students(file, default_group):
             st.guardian_phone = phone or st.guardian_phone or (day_student.guardian_phone if day_student else "")
             st.whatsapp = wa or st.whatsapp or (day_student.wa_number if day_student else "")
             st.is_active = not retired
+            if st.is_active:
+                st.withdrawn_on = None
             st.save()
             st.ensure_account()
     return created, updated, []
@@ -329,6 +331,7 @@ def evening_student_add(request, group_id):
     st.whatsapp = (_clean(request.POST.get("whatsapp")) or st.whatsapp
                    or (day_student.wa_number if day_student else ""))
     st.is_active = True
+    st.withdrawn_on = None
     st.save()
     st.ensure_account()
     messages.success(request, f"{'تمت إضافة' if created else 'تم تحديث'} {st.full_name} في القسم {group}.")

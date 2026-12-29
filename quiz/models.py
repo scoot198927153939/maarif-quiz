@@ -802,6 +802,10 @@ class EveningStudent(models.Model):
     is_active = models.BooleanField("مسجّل", default=True)
     monthly_fee = models.PositiveIntegerField("الرسوم الشهرية", null=True, blank=True,
                                               help_text="خاصة بهذا التلميذ. فارغ = رسوم القسم.")
+    # الانسحاب: لا يظهر في الغياب، ويبقى في المحاسبة بدفعاته وما أُرجع له
+    withdrawn_on = models.DateField("تاريخ الانسحاب", null=True, blank=True)
+    refund_amount = models.PositiveIntegerField("المبلغ المُرجَع", default=0)
+    refund_note = models.CharField("ملاحظة الانسحاب", max_length=255, blank=True)
     # حساب الدخول لإنجاز امتحانات المجموعة: حساب التلميذ في المدرسة إن وُجد، وإلا حساب جديد برقم القيد
     user = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="evening_records",
                              verbose_name="الحساب")
