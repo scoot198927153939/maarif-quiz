@@ -16,6 +16,7 @@ from .attendance import _date
 from .excel import HEADER_FILL, HEADER_FONT, _clean
 from .models import (
     EVENING_PERIODS, EveningGroup, EveningMonthFee, EveningPayment, EveningStudent, evening_period_dates, evening_school_year,
+    split_amount,
 )
 from .views import admin_required, xlsx_response
 
@@ -346,44 +347,64 @@ def evening_receipt(request, pk):
                                                          **_year_ctx(p.year)})
 
 
-# ---------------------------------------------------------------- إدخال عدة وصولات دفعة واحدة
+# ---------------------------------------------------------------- إدخال عدة وصولات ومراجعتها
 
 BULK_KEY = "evening_bulk_receipts"
 _DATE_RE = __import__("re").compile(r"^\d{1,2}[/.\-]\d{1,2}[/.\-]\d{2,4}$")
+_CODE_RE = __import__("re").compile(r"^[A-Za-z0-9_]+$")
 
 
 def _parse_bulk(text):
-    """كل سطر: التاريخ، رقم الوصل، المبلغ، رقم القيد، الاسم (بهذا الترتيب، والخانات الفارغة تُتجاهل)."""
+    """كل سطر: التاريخ، رقم الوصل، المبلغ، رقم القيد، الاسم، والقسم (اختياري). الخانات الفارغة تُتجاهل."""
     from .evening import _parse_date
     rows, errors = [], []
     for n, line in enumerate((text or "").splitlines(), start=1):
         cells = [c.strip() for c in line.split("\t") if c.strip()]
-        if not cells:
-            continue
-        if not _DATE_RE.match(cells[0]):
+        if not cells or not _DATE_RE.match(cells[0]):
             continue  # سطر العناوين أو ملاحظة
         if len(cells) < 4:
             errors.append(f"السطر {n}: يجب أن يكون فيه التاريخ ورقم الوصل والمبلغ ورقم القيد.")
             continue
         day = _parse_date(cells[0])
-        amount = cells[2].replace(" ", "").replace("\u00a0", "").replace("\u202f", "").replace(",", "")
-        if day is None or not amount.isdigit():
+        amount = "".join(ch for ch in cells[2] if ch.isdigit())
+        if day is None or not amount:
             errors.append(f"السطر {n}: التاريخ أو المبلغ غير مفهوم ({cells[0]} / {cells[2]}).")
             continue
+        rest = cells[4:]
+        code = rest.pop() if len(rest) >= 2 and _CODE_RE.match(rest[-1]) else ""
         rows.append({"line": n, "date": day.isoformat(), "receipt": cells[1][:40], "amount": int(amount),
-                     "matricule": cells[3], "name": " ".join(cells[4:])})
+                     "matricule": cells[3], "name": " ".join(rest), "code": code.upper()})
     return rows, errors
 
 
-def _check_bulk(group, year, rows, months):
+def _date_month(year, day):
+    """رقم الشهر في السنة الدراسية لتاريخ الدفع، أو None إن كان التاريخ خارجها."""
+    for i in range(len(EVENING_PERIODS)):
+        start, end = evening_period_dates(year, i)
+        if start <= day < end:
+            return i
+    if day < evening_period_dates(year, 0)[0] and day >= evening_period_dates(year, 0)[0] - timezone.timedelta(days=60):
+        return 0  # دفع مسبق قبل بداية أكتوبر
+    return None
+
+
+def _check_bulk(group, year, rows, fixed_months=None):
+    """يقارن كل وصل بما في الموقع ويقترح الأشهر. لا يغيّر شيئاً."""
     from .evening_update import name_similarity
     students = list(group.students.all())
     by_mat = {s.matricule: s for s in students}
-    start, _e = evening_period_dates(year, 0)
-    _s, end = evening_period_dates(year, len(EVENING_PERIODS) - 1)
+    existing = {p.receipt_no.strip().lower(): p
+                for p in EveningPayment.objects.filter(year=year).select_related("student__group")}
+    paid = {}  # التلميذ ← الأشهر المدفوعة (في الموقع ثم في اللائحة بالترتيب)
+    for p in existing.values():
+        paid.setdefault(p.student_id, set()).update(p.shares)
     seen = set()
     for r in rows:
-        r["errors"], r["warnings"] = [], []
+        r["errors"], r["warnings"], r["diffs"], r["recorded"] = [], [], [], None
+        day = timezone.datetime.fromisoformat(r["date"]).date()
+        r["day"] = day
+        if r.get("code") and r["code"] != group.code.upper():
+            r["warnings"].append(f"القسم في اللائحة {r['code']}")
         st = by_mat.get(r["matricule"])
         if st and r["name"] and name_similarity(st.full_name, r["name"]) < 0.8:
             r["warnings"].append(f"الاسم في الموقع: {st.full_name}")
@@ -393,25 +414,51 @@ def _check_bulk(group, year, rows, months):
                 st = best
                 r["warnings"].append(f"رقم القيد في الموقع {best.matricule} (طابقته بالاسم)")
         r["student"] = st
-        if st is None:
-            r["errors"].append("لا يوجد تلميذ بهذا الرقم ولا بهذا الاسم في القسم")
         key = r["receipt"].lower()
         if key in seen:
             r["errors"].append("رقم الوصل مكرر في اللائحة")
         seen.add(key)
-        if EveningPayment.objects.filter(receipt_no__iexact=r["receipt"], year=year).exists():
-            r["errors"].append("رقم الوصل مسجّل من قبل في الموقع")
-        day = timezone.datetime.fromisoformat(r["date"]).date()
-        if not (start - timezone.timedelta(days=60) <= day <= end):
-            r["warnings"].append(f"التاريخ {day:%d/%m/%Y} خارج السنة الدراسية {year}-{year + 1}")
-        if st and months:
-            paid = set()
-            for p in st.payments.filter(year=year):
-                paid |= set(p.shares)
-            already = [EVENING_PERIODS[i] for i in months if i in paid]
+        rec = existing.get(key)
+        if rec is not None:
+            r["recorded"] = rec
+            if rec.student.group_id != group.id:
+                r["diffs"].append(f"مسجّل في قسم آخر: {rec.student.group.code}")
+            if st and rec.student_id != st.id:
+                r["diffs"].append(f"مسجّل باسم تلميذ آخر: {rec.student.full_name} ({rec.student.matricule})")
+            if rec.amount != r["amount"]:
+                r["diffs"].append(f"المبلغ في الموقع {rec.amount}")
+            if rec.paid_on != day:
+                r["diffs"].append(f"التاريخ في الموقع {rec.paid_on:%d/%m/%Y}")
+            r["months"] = sorted(rec.shares)
+            continue
+        if st is None:
+            r["errors"].append("لا يوجد تلميذ بهذا الرقم ولا بهذا الاسم في القسم")
+        idx = _date_month(year, day)
+        if idx is None:
+            r["warnings"].append(f"التاريخ {day:%d/%m/%Y} خارج السنة الدراسية {year}-{year + 1}: صحّحه واختر الشهر")
+        if fixed_months:
+            months = list(fixed_months)
+        elif idx is None:
+            months = []
+        else:
+            fee = (st.fee if st else 0) or r["amount"]
+            k = max(1, round(r["amount"] / fee)) if fee else 1
+            # وصل لعدة أشهر في أول الشهر يشمل الشهر السابق (مثل 6000 يوم 02/12 = نوفمبر وديسمبر)
+            start = max(0, idx - 1) if k > 1 and day.day <= 10 else idx
+            months = [i for i in range(start, start + k) if i < len(EVENING_PERIODS)]
+            if k > 1:
+                r["warnings"].append(f"المبلغ يساوي {k} أشهر: تحقق من الأشهر المختارة")
+        if st:
+            already = [EVENING_PERIODS[i] for i in months if i in paid.get(st.id, set())]
             if already:
                 r["warnings"].append("دفع من قبل عن: " + "، ".join(already))
-    return rows
+            paid.setdefault(st.id, set()).update(months)
+        r["months"] = months
+    listed = {r["receipt"].lower() for r in rows}
+    not_listed = sorted((p for p in existing.values() if p.student.group_id == group.id
+                         and p.receipt_no.strip().lower() not in listed),
+                        key=lambda p: (p.paid_on, p.receipt_no))
+    return rows, not_listed
 
 
 @admin_required
@@ -420,42 +467,43 @@ def evening_pay_bulk(request, group_id):
     year = _year(request)
     here = f"{reverse('evening_pay_bulk', args=[group.id])}?year={year}"
     ctx = {"group": group, "tab": "pay", "periods": _periods(year), **_year_ctx(year)}
+    saved = request.session.get(BULK_KEY) or {}
+    if saved.get("group") != group.id or saved.get("year") != year:
+        saved = {}
     if request.method == "POST" and request.POST.get("step") == "apply":
-        saved = request.session.get(BULK_KEY) or {}
-        if saved.get("group") != group.id or saved.get("year") != year:
+        if not saved:
             messages.error(request, "انتهت المعاينة. الصق اللائحة مرة أخرى.")
             return redirect(here)
-        months = saved["months"]
-        rows = _check_bulk(group, year, saved["rows"], months)
+        rows = saved["rows"]
         for r in rows:
             raw = _clean(request.POST.get(f"date_{r['line']}"))
             if raw:
                 r["date"] = raw
+        rows, _nl = _check_bulk(group, year, rows, saved.get("months"))
         done, skipped = [], []
         for r in rows:
-            if r["errors"] or request.POST.get(f"skip_{r['line']}"):
+            if r["recorded"] is not None:
+                continue
+            months = sorted({int(m) for m in request.POST.getlist(f"m_{r['line']}")
+                             if m.isdigit() and int(m) < len(EVENING_PERIODS)})
+            if r["errors"] or not months or request.POST.get(f"skip_{r['line']}"):
                 skipped.append(r["receipt"])
                 continue
-            n = len(months)
-            base, extra = divmod(r["amount"], n)
-            shares = [base + (1 if k < extra else 0) for k in range(n)]
+            shares = split_amount(r["amount"], len(months))
             EveningPayment.objects.create(
                 student=r["student"], year=year, amount=r["amount"], receipt_no=r["receipt"],
                 months=",".join(f"{i}:{a}" for i, a in zip(months, shares)),
-                paid_on=_date(r["date"]), recorded_by=request.user)
+                paid_on=r["day"], recorded_by=request.user)
             done.append(r["receipt"])
         request.session.pop(BULK_KEY, None)
-        msg = f"تم تسجيل {len(done)} وصل عن {'، '.join(EVENING_PERIODS[i] for i in months)}"
-        messages.success(request, msg + (f": {done[0]} … {done[-1]}." if done else "."))
+        messages.success(request, f"تم تسجيل {len(done)} وصل" + (f": {'، '.join(done)}." if done else "."))
         if skipped:
-            messages.warning(request, "لم تُسجَّل: " + "، ".join(skipped))
+            messages.warning(request, "لم تُسجَّل (خطأ أو بدون شهر أو تركتها): " + "، ".join(skipped))
         return redirect(f"{reverse('evening_pay', args=[group.id])}?year={year}")
     if request.method == "POST":
         months = sorted({int(m) for m in request.POST.getlist("months")
                          if m.isdigit() and int(m) < len(EVENING_PERIODS)})
         rows, errors = _parse_bulk(request.POST.get("text"))
-        if not months:
-            errors.append("اختر الشهر الذي تخصّه هذه الوصولات.")
         if not rows and not errors:
             errors.append("الصق الوصولات أولاً.")
         if errors:
@@ -468,11 +516,13 @@ def evening_pay_bulk(request, group_id):
     if request.GET.get("reset"):
         request.session.pop(BULK_KEY, None)
         return redirect(here)
-    saved = request.session.get(BULK_KEY)
-    if saved and saved.get("group") == group.id and saved.get("year") == year:
-        rows = _check_bulk(group, year, saved["rows"], saved["months"])
-        for r in rows:
-            r["day"] = timezone.datetime.fromisoformat(r["date"]).date()
-        ctx.update(rows=rows, months_label="، ".join(EVENING_PERIODS[i] for i in saved["months"]),
-                   ok=sum(1 for r in rows if not r["errors"]), total=sum(r["amount"] for r in rows if not r["errors"]))
+    if saved:
+        rows, not_listed = _check_bulk(group, year, saved["rows"], saved.get("months"))
+        new = [r for r in rows if r["recorded"] is None]
+        ctx.update(rows=rows, not_listed=not_listed,
+                   n_same=sum(1 for r in rows if r["recorded"] is not None and not r["diffs"]),
+                   n_diff=sum(1 for r in rows if r["recorded"] is not None and r["diffs"]),
+                   n_new=sum(1 for r in new if not r["errors"]), n_bad=sum(1 for r in new if r["errors"]),
+                   total_list=sum(r["amount"] for r in rows),
+                   total_site=sum(p.amount for p in EveningPayment.objects.filter(student__group=group, year=year)))
     return render(request, "quiz/evening/pay_bulk.html", ctx)

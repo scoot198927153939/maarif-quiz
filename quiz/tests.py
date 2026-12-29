@@ -1881,26 +1881,39 @@ class EveningBulkReceiptsTests(TestCase):
         self.g = EveningGroup.objects.create(code="4ASCS", monthly_fee=3000)
         mk = lambda m, n: EveningStudent.objects.create(group=self.g, matricule=m, full_name=n,
                                                         registered_on=datetime.date(2026, 10, 15))
-        self.a, self.b, self.c = mk("2024", "نهلة اسويدات"), mk("2029", "محمد عبد الحميد"), mk("2015", "فاطمة احمدو")
-        EveningPayment.objects.create(student=self.c, year=2026, amount=3000, receipt_no="3700", months="0")
+        self.a, self.b, self.c = mk("2024", "نهلة اسويدات"), mk("2001", "محمد فال امعيليم"), mk("2015", "فاطمة احمدو")
+        EveningPayment.objects.create(student=self.c, year=2026, amount=3000, receipt_no="3706", months="1",
+                                      paid_on=datetime.date(2026, 11, 6))
+        EveningPayment.objects.create(student=self.c, year=2026, amount=3000, receipt_no="3600", months="0")
         self.client.force_login(self.admin)
 
-    def test_preview_then_apply(self):
+    def test_check_then_record_missing(self):
         from .models import EveningPayment
         url = reverse("evening_pay_bulk", args=[self.g.id]) + "?year=2026"
-        text = ("09/12/2026\t\t3723\t3 000\t2024\tنهلة اسويدات\n"
-                "09/12/2026\t\t3724\t3 000\t2029\tمحمد عبد الحميد\n"
-                "16/02/2026\t\t3700\t3 000\t2015\tفاطمة احمدو\n"
-                "عن شهر dec قم بادخالها\n")
-        self.client.post(url, {"text": text, "months": ["2"], "year": "2026"})
+        text = ("06/11/2026\t\t3706\t3 000\t2015\tفاطمة احمدو\t4ASCS\n"
+                "25/11/2026\t\t3713\t6 000\t2001\tمحمد فال امعيليم\t4ASCS\n"
+                "02/12/2026\t\t3716\t6 000\t2015\tفاطمة احمدو\t4ASCS\n"
+                "09/12/2026\t\t3723\t3 000\t2024\tنهلة اسويدات\t4ASCS\n"
+                "16/02/2026\t\t3727\t3 000\t2024\tنهلة اسويدات\t4ASCS\n"
+                "تحقق من هذ جميع الدفعات\n")
+        self.client.post(url, {"text": text, "year": "2026"})
         resp = self.client.get(url)
-        self.assertContains(resp, "رقم الوصل مسجّل من قبل")
-        self.assertEqual(EveningPayment.objects.count(), 1)
-        self.client.post(url, {"step": "apply", "year": "2026"})
+        rows = {r["receipt"]: r for r in resp.context["rows"]}
+        self.assertEqual(rows["3723"]["name"], "نهلة اسويدات")
+        self.assertIsNotNone(rows["3706"]["recorded"])
+        self.assertEqual(rows["3706"]["diffs"], [])
+        self.assertEqual(rows["3713"]["months"], [1, 2])
+        self.assertEqual(rows["3723"]["months"], [2])
+        self.assertEqual(rows["3716"]["months"], [1, 2])
+        self.assertEqual(rows["3727"]["months"], [])
+        self.assertEqual([p.receipt_no for p in resp.context["not_listed"]], ["3600"])
+        self.client.post(url, {"step": "apply", "year": "2026", "m_2": ["1", "2"], "m_4": ["2"],
+                               "date_5": "2026-12-16", "m_5": ["3"], "skip_3": "1"})
+        self.assertEqual(EveningPayment.objects.get(receipt_no="3713").shares, {1: 3000, 2: 3000})
         p = EveningPayment.objects.get(receipt_no="3723")
-        self.assertEqual((p.student_id, p.amount, p.shares, str(p.paid_on)), (self.a.id, 3000, {2: 3000}, "2026-12-09"))
-        self.assertTrue(EveningPayment.objects.filter(receipt_no="3724", student=self.b).exists())
-        self.assertEqual(EveningPayment.objects.count(), 3)
+        self.assertEqual((p.student_id, p.shares, str(p.paid_on)), (self.a.id, {2: 3000}, "2026-12-09"))
+        self.assertEqual(str(EveningPayment.objects.get(receipt_no="3727").paid_on), "2026-12-16")
+        self.assertEqual(EveningPayment.objects.count(), 5)
 
 
 class EveningCalendarMonthsTests(TestCase):
