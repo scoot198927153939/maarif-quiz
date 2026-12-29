@@ -45,9 +45,10 @@ def _periods(year):
 
 
 def _due_periods(student, periods, today):
-    """الأشهر التي بدأت ولم يكن التلميذ قد سجّل بعد نهايتها."""
-    reg = student.registered_on
-    return [p["index"] for p in periods if p["start"] <= today and (reg is None or reg < p["end"])]
+    """الأشهر التي بدأت ولم يكن التلميذ قد سجّل بعد نهايتها، ولم تبدأ بعد انسحابه."""
+    reg, left = student.registered_on, student.withdrawn_on
+    return [p["index"] for p in periods if p["start"] <= today and (reg is None or reg < p["end"])
+            and (left is None or p["start"] < left)]
 
 
 def _month_fees(students, year):
@@ -70,7 +71,7 @@ def _account_rows(group, year):
     today = timezone.localdate()
     payments = list(EveningPayment.objects.filter(student__group=group, year=year))
     paid_ids = {p.student_id for p in payments}
-    students = list(group.students.filter(Q(is_active=True) | Q(id__in=paid_ids)))
+    students = list(group.students.filter(Q(is_active=True) | Q(id__in=paid_ids) | Q(withdrawn_on__isnull=False)))
     overrides = _month_fees(students, year)
     by_student = {}
     for p in payments:
@@ -144,7 +145,8 @@ def evening_account(request, group_id):
         "group": group, "groups": EveningGroup.objects.all(), "tab": "accounts", "periods": periods, "rows": rows,
         "col_totals": col_totals, "grand": grand, "n_late": sum(1 for r in rows if r["unpaid"]),
         "has_fees": any(r["remaining"] is not None for r in rows),
-        "expected": sum(r["expected"] for r in rows), **_year_ctx(year),
+        "expected": sum(r["expected"] for r in rows),
+        "refunded": sum(r["student"].refund_amount for r in rows if r["student"].withdrawn_on), **_year_ctx(year),
     })
 
 
@@ -164,7 +166,10 @@ def _account_workbook(group, year, periods, rows, col_totals):
              "late": PatternFill("solid", fgColor="FDE2DF"), "off": PatternFill("solid", fgColor="E0E0E0")}
     for n, r in enumerate(rows, start=1):
         st = r["student"]
-        line = [n, st.matricule, st.full_name, st.guardian_phone, st.whatsapp]
+        name = st.full_name
+        if st.withdrawn_on:
+            name += f" (منسحب {st.withdrawn_on:%d/%m/%Y}" + (f"، أُرجع {st.refund_amount}" if st.refund_amount else "") + ")"
+        line = [n, st.matricule, name, st.guardian_phone, st.whatsapp]
         line += [c["amount"] or ("ملغى" if c["state"] == "off" else None) for c in r["cells"]] + [r["total"]]
         if has_fees:
             line += [r["fee"] or None, r["expected"], r["remaining"]]
@@ -212,10 +217,30 @@ def evening_late(request, group_id):
 def evening_pay(request, group_id):
     group = get_object_or_404(EveningGroup, pk=group_id)
     year = _year(request)
-    students = list(group.students.filter(is_active=True))
+    students = list(group.students.filter(Q(is_active=True) | Q(withdrawn_on__isnull=False)))
     here = f"{reverse('evening_pay', args=[group.id])}?year={year}"
     if request.method == "POST":
         st = EveningStudent.objects.filter(group=group, pk=request.POST.get("student") or 0).first()
+        if "withdraw" in request.POST and st:
+            raw = "".join(ch for ch in _clean(request.POST.get("refund_amount")) if ch.isdigit())
+            refunded = request.POST.get("refunded") == "1"
+            if refunded and not raw:
+                messages.error(request, "اكتب المبلغ الذي أُرجع له.")
+                return redirect(f"{here}&student={st.id}")
+            st.withdrawn_on = _date(request.POST.get("withdrawn_on"))
+            st.refund_amount = int(raw) if refunded else 0
+            st.refund_note = _clean(request.POST.get("refund_note"))[:255]
+            st.is_active = False
+            st.save(update_fields=["withdrawn_on", "refund_amount", "refund_note", "is_active"])
+            messages.success(request, f"سُجّل انسحاب {st.full_name} بتاريخ {st.withdrawn_on:%d/%m/%Y}"
+                                      + (f"، وأُرجع له {st.refund_amount} أوقية." if st.refund_amount else "، بدون إرجاع مبلغ.")
+                                      + " لن يظهر في الغياب، ويبقى في المحاسبة.")
+            return redirect(f"{here}&student={st.id}")
+        if "unwithdraw" in request.POST and st:
+            st.withdrawn_on, st.refund_amount, st.refund_note, st.is_active = None, 0, "", True
+            st.save(update_fields=["withdrawn_on", "refund_amount", "refund_note", "is_active"])
+            messages.success(request, f"أُلغي انسحاب {st.full_name}، وعاد إلى لائحة الغياب.")
+            return redirect(f"{here}&student={st.id}")
         if "set_fee" in request.POST and st:
             raw = _clean(request.POST.get("student_fee"))
             if raw and not raw.isdigit():

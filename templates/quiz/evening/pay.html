@@ -36,7 +36,7 @@
       <label>التلميذ
         <select name="student" required onchange="location.href='?year={{ year }}&student='+this.value" style="min-width:16rem">
           <option value="">— اختر التلميذ —</option>
-          {% for s in students %}<option value="{{ s.id }}" {% if student and s.id == student.id %}selected{% endif %}>{{ s.matricule }} · {{ s.full_name }}</option>{% endfor %}
+          {% for s in students %}<option value="{{ s.id }}" {% if student and s.id == student.id %}selected{% endif %}>{{ s.matricule }} · {{ s.full_name }}{% if s.withdrawn_on %} (منسحب){% endif %}</option>{% endfor %}
         </select>
       </label>
       <label>المبلغ المدفوع (أوقية) <small class="muted">اختياري إن كتبت مبلغ كل شهر</small><input type="number" name="amount" id="amount" min="1" value="{{ form.amount|default:'' }}" style="width:9rem"></label>
@@ -72,6 +72,31 @@
     <button class="btn small" name="set_fee" value="1">حفظ</button>
     <small class="muted">{% if student.monthly_fee is not None %}رسوم خاصة بهذا التلميذ.{% else %}فارغ = رسوم القسم ({{ group.monthly_fee }}).{% endif %}</small>
   </form>
+  {% if student.withdrawn_on %}
+  <div class="card" style="background:#fdecea">
+    <b>🚪 منسحب منذ {{ student.withdrawn_on|date:"d/m/Y" }}</b> ·
+    {% if student.refund_amount %}أُرجع له <b>{{ student.refund_amount }}</b> أوقية{% else %}لم يُرجَع له مبلغ{% endif %}
+    {% if student.refund_note %}· {{ student.refund_note }}{% endif %}
+    <form method="post" style="display:inline" onsubmit="return confirm('إلغاء انسحاب {{ student.full_name }}؟')">
+      {% csrf_token %}<input type="hidden" name="year" value="{{ year }}"><input type="hidden" name="student" value="{{ student.id }}">
+      <button class="btn small" name="unwithdraw" value="1">↩ إلغاء الانسحاب</button></form>
+  </div>
+  {% else %}
+  <details class="card" style="background:#fff7f6">
+    <summary><b>🚪 انسحاب التلميذ</b> <small class="muted">لا يظهر بعدها في الغياب، ويبقى في المحاسبة بدفعاته</small></summary>
+    <form method="post" class="inline-form" style="flex-wrap:wrap;gap:.6rem;align-items:end" onsubmit="return confirm('تسجيل انسحاب {{ student.full_name }}؟')">
+      {% csrf_token %}<input type="hidden" name="year" value="{{ year }}"><input type="hidden" name="student" value="{{ student.id }}">
+      <label>تاريخ الانسحاب <input type="date" name="withdrawn_on" value="{{ today|date:'Y-m-d' }}" required></label>
+      <label>هل أُرجع له مبلغ؟
+        <select name="refunded" onchange="this.form.refund_amount.disabled=this.value!=='1'">
+          <option value="0">لا</option><option value="1">نعم</option></select></label>
+      <label>المبلغ المُرجَع <input type="number" name="refund_amount" min="1" disabled style="width:8rem"></label>
+      <label>ملاحظة <input type="text" name="refund_note" maxlength="255" style="width:14rem"></label>
+      <button class="btn danger" name="withdraw" value="1">تسجيل الانسحاب</button>
+    </form>
+    <small class="muted d-block">الأشهر التي تبدأ بعد تاريخ الانسحاب لا تُطلب منه ولا يُعدّ فيها متأخراً.</small>
+  </details>
+  {% endif %}
   <details class="card" style="background:#fafcfb" {% if months_open %}open{% endif %}>
     <summary><b>📅 أشهر خاصة لهذا التلميذ</b> <small class="muted">إلغاء شهر، أو مبلغ مختلف عن رسومه المعتادة في شهر معيّن</small></summary>
     <form method="post">

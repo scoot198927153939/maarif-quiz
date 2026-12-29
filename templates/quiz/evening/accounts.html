@@ -42,6 +42,7 @@
 <div class="grid stats no-print" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px">
   <div class="card"><div class="muted">مجموع المدفوع</div><b style="font-size:1.4rem">{{ grand }}</b> أوقية</div>
   {% if has_fees %}
+  {% if refunded %}<div class="card"><div class="muted">المُرجَع للمنسحبين</div><b style="font-size:1.4rem;color:#b42318">{{ refunded }}</b> أوقية</div>{% endif %}
   <div class="card"><div class="muted">المطلوب حتى اليوم</div><b style="font-size:1.4rem">{{ expected }}</b> أوقية</div>
   <div class="card"><div class="muted">متأخرون في الدفع</div><b style="font-size:1.4rem;color:#b42318">{{ n_late }}</b> تلميذ
     · <a href="{% url 'evening_late' group.id %}?year={{ year }}">اللائحة</a></div>
@@ -78,7 +79,7 @@
   {% for r in rows %}
     <tr>
       <td>{{ forloop.counter }}</td><td>{{ r.student.matricule }}</td>
-      <td class="name"><a href="{% url 'evening_pay' group.id %}?year={{ year }}&student={{ r.student.id }}">{{ r.student.full_name }}</a>{% if not r.student.is_active %} <small class="muted">(منسحب)</small>{% endif %}</td>
+      <td class="name"><a href="{% url 'evening_pay' group.id %}?year={{ year }}&student={{ r.student.id }}">{{ r.student.full_name }}</a>{% if r.student.withdrawn_on %} <small style="color:#b42318">(منسحب {{ r.student.withdrawn_on|date:"d/m" }}{% if r.student.refund_amount %}، أُرجع {{ r.student.refund_amount }}{% endif %})</small>{% elif not r.student.is_active %} <small class="muted">(منسحب)</small>{% endif %}</td>
       <td dir="ltr">{% if r.student.guardian_phone %}<a href="tel:{{ r.student.guardian_phone }}">{{ r.student.guardian_phone }}</a>{% endif %}</td>
       <td dir="ltr">{% if r.student.wa_link %}<a class="wa" href="{{ r.student.wa_link }}" target="_blank" rel="noopener"><span class="wa-ico">💬 </span>{{ r.student.whatsapp }}</a>{% endif %}</td>
       {% for c in r.cells %}<td class="{% if c.state %}m-{{ c.state }}{% endif %}">{% if c.amount %}{{ c.amount }}{% elif c.state == 'off' %}ملغى{% elif c.state == 'late' %}✗{% endif %}{% if c.special and c.state != 'off' %}<span class="sp">من {{ c.due }}</span>{% endif %}</td>{% endfor %}

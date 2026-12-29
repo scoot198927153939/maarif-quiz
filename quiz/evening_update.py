@@ -347,6 +347,7 @@ def _apply(request):
             st.guardian_phone = row["phone"] or st.guardian_phone
             st.whatsapp = row["whatsapp"] or st.whatsapp
             st.is_active = True
+            st.withdrawn_on = None
             st.save()
             _account_for(st, row["matricule"], old_mats.get(st.id, ""), notes)
         n_off = EveningStudent.objects.filter(pk__in=deactivate).update(is_active=False)

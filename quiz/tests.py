@@ -1928,3 +1928,32 @@ class EveningCalendarMonthsTests(TestCase):
         self.assertFalse(EveningGroup.objects.create(code="4ASCS").half_first_month)
         self.assertEqual(_month_due(3000, {}, 3, True), [1500, 3000, 3000])
         self.assertEqual(_month_due(3000, {0: 0}, 2, True), [0, 3000])
+
+
+class EveningWithdrawalTests(TestCase):
+    def test_withdraw_hides_from_roll_keeps_accounts(self):
+        import datetime
+        from .evening_accounts import _account_rows
+        from .models import EveningGroup, EveningPayment, EveningStudent
+        admin = User.objects.create_user("boss", password="x", role=User.ADMIN)
+        g = EveningGroup.objects.create(code="4ASCS", monthly_fee=3000)
+        st = EveningStudent.objects.create(group=g, matricule="2000", full_name="زيدان",
+                                           registered_on=datetime.date(2026, 10, 1))
+        EveningPayment.objects.create(student=st, year=2026, amount=3000, receipt_no="3701", months="1")
+        self.client.force_login(admin)
+        url = reverse("evening_pay", args=[g.id]) + "?year=2026"
+        self.client.post(url, {"year": "2026", "student": st.id, "withdraw": "1", "withdrawn_on": "2026-11-20",
+                               "refunded": "1", "refund_amount": "1500", "refund_note": "سافر"})
+        st.refresh_from_db()
+        self.assertEqual((st.is_active, str(st.withdrawn_on), st.refund_amount), (False, "2026-11-20", 1500))
+        self.client.get(url)  # يستهلك رسالة النجاح
+        self.assertNotContains(self.client.get(reverse("evening_roll", args=[g.id])), "زيدان")
+        resp = self.client.get(reverse("evening_account", args=[g.id]) + "?year=2026")
+        self.assertContains(resp, "منسحب 20/11")
+        _p, rows, _t = _account_rows(g, 2026)
+        self.assertEqual(rows[0]["unpaid"], [0])  # أكتوبر فقط؛ لا أشهر بعد الانسحاب
+        self.assertContains(self.client.get(url + f"&student={st.id}"), "أُرجع له")
+        self.client.post(url, {"year": "2026", "student": st.id, "unwithdraw": "1"})
+        st.refresh_from_db()
+        self.assertTrue(st.is_active)
+        self.assertIsNone(st.withdrawn_on)
