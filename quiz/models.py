@@ -773,6 +773,8 @@ class EveningGroup(models.Model):
     code = models.CharField("اسم القسم", max_length=30, unique=True)
     monthly_fee = models.PositiveIntegerField("الرسوم الشهرية", default=0,
                                               help_text="مبلغ الشهر الواحد بالأوقية. 0 = غير محدد.")
+    half_first_month = models.BooleanField("الشهر الأول نصف شهر", default=False,
+                                           help_text="أقسام الباكالوريا: المطلوب في الشهر الأول (أكتوبر) نصف الرسوم.")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -782,6 +784,12 @@ class EveningGroup(models.Model):
 
     def __str__(self):
         return self.code
+
+    def save(self, *args, **kwargs):
+        if self.pk is None and not self.half_first_month:
+            m = re.search(r"(\d)(?:AS|MA|SN)", (self.code or "").upper())
+            self.half_first_month = bool(m and m.group(1) == "7")  # أقسام الباكالوريا
+        super().save(*args, **kwargs)
 
 
 class EveningStudent(models.Model):
@@ -885,10 +893,9 @@ class EveningTeacherAttendance(models.Model):
 
 # ---------------------------------------------------------------- محاسبة الحصص المسائية
 
-# أشهر السنة الدراسية المسائية: كل «شهر» من منتصف الشهر إلى منتصف الشهر الذي يليه،
-# من منتصف أكتوبر حتى منتصف يوليو (9 أشهر).
+# أشهر السنة الدراسية المسائية: كل «شهر» هو الشهر الميلادي كاملاً، من أكتوبر حتى يونيو (9 أشهر).
 EVENING_PERIODS = ["أكتوبر", "نوفمبر", "ديسمبر", "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو"]
-EVENING_PERIOD_DAY = 15
+EVENING_PERIOD_DAY = 1  # الشهر هو الشهر الميلادي كاملاً: من أوله إلى آخره (طلب المدير 2026-12-29)
 
 
 def evening_school_year(day=None):
@@ -898,7 +905,7 @@ def evening_school_year(day=None):
 
 
 def evening_period_dates(year, index):
-    """(بداية الشهر، بداية الشهر الذي يليه) للشهر رقم index في السنة الدراسية year."""
+    """(أول يوم في الشهر، أول يوم في الشهر الذي يليه) للشهر رقم index في السنة الدراسية year (0 = أكتوبر)."""
     import datetime
 
     def at(i):
