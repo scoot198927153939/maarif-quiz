@@ -1,8 +1,8 @@
 {% extends "base.html" %}
-{% block title %}إدخال عدة وصولات · {{ group.code }}{% endblock %}
+{% block title %}إدخال ومراجعة الوصولات · {{ group.code }}{% endblock %}
 {% block content %}
 <div class="page-head">
-  <h1>📋 إدخال عدة وصولات · <span dir="ltr">{{ group.code }}</span> · {{ year_label }}</h1>
+  <h1>📋 إدخال ومراجعة الوصولات · <span dir="ltr">{{ group.code }}</span> · {{ year_label }}</h1>
   <div class="actions"><a class="btn" href="{% url 'evening_pay' group.id %}?year={{ year }}">→ صفحة الدفع</a></div>
 </div>
 {% include "quiz/evening/_tabs.html" %}
@@ -11,40 +11,62 @@
 <div class="card">
   <form method="post">
     {% csrf_token %}<input type="hidden" name="year" value="{{ year }}">
-    <p><b>1. الشهر الذي تخصّه هذه الوصولات</b></p>
+    <p><b>1. الصق الوصولات من Excel</b>: التاريخ، رقم الوصل، المبلغ، رقم القيد، الاسم، والقسم (اختياري).</p>
+    <textarea name="text" rows="14" style="width:100%;font-family:inherit" placeholder="09/12/2026	3723	3 000	2024	نهلة اسويدات	4ASCS">{{ text }}</textarea>
+    <p><b>2. الشهر</b> (اختياري): اتركه بدون اختيار ليُحدَّد شهر كل وصل من تاريخه، أو اختر شهراً لكل الوصولات.</p>
     <p>{% for p in periods %}<label style="margin-inline-end:1rem"><input type="checkbox" name="months" value="{{ p.index }}" {% if p.index in months %}checked{% endif %}> {{ p.name }} <small class="muted" dir="ltr">({{ p.range }})</small></label>{% endfor %}</p>
-    <p><b>2. الصق الوصولات من Excel</b>: التاريخ، رقم الوصل، المبلغ، رقم القيد، الاسم.</p>
-    <textarea name="text" rows="14" style="width:100%;font-family:inherit" placeholder="09/12/2026	3723	3 000	2024	نهلة اسويدات">{{ text }}</textarea>
-    <button class="btn primary">معاينة</button>
+    <button class="btn primary">مراجعة ومعاينة</button>
   </form>
-  <small class="muted d-block">لا يُسجَّل شيء في هذه الخطوة. إذا اخترت أكثر من شهر يُقسم مبلغ كل وصل عليها بالتساوي.</small>
+  <small class="muted d-block">لا يُسجَّل شيء في هذه الخطوة. ستظهر مقارنة كل وصل بما في الموقع: مسجّل مطابق، مسجّل بفروق، أو غير مسجّل (يمكن تسجيله).</small>
 </div>
 {% else %}
 <form method="post">
   {% csrf_token %}<input type="hidden" name="step" value="apply"><input type="hidden" name="year" value="{{ year }}">
   <div class="card">
-    <p>الشهر: <b>{{ months_label }}</b> · وصولات جاهزة للتسجيل: <b>{{ ok }}</b> من {{ rows|length }} · المجموع: <b>{{ total }}</b> أوقية</p>
-    <small class="muted d-block">الأسطر الحمراء لن تُسجَّل. راجع الأسطر الصفراء، ويمكنك تصحيح التاريخ أو ترك أي وصل.</small>
+    <p>
+      <span class="badge ok">مسجّل ومطابق: {{ n_same }}</span>
+      <span class="badge warn">مسجّل بفروق: {{ n_diff }}</span>
+      <span class="badge">غير مسجّل (جاهز للتسجيل): {{ n_new }}</span>
+      <span class="badge ko">فيه خطأ: {{ n_bad }}</span>
+      <span class="badge">في الموقع وليس في اللائحة: {{ not_listed|length }}</span>
+    </p>
+    <p>مجموع اللائحة: <b>{{ total_list }}</b> أوقية · مجموع المسجّل في الموقع لهذا القسم: <b>{{ total_site }}</b> أوقية</p>
+    <small class="muted d-block">عند التأكيد تُسجَّل الوصولات غير المسجّلة فقط، بالأشهر المؤشّر عليها. الوصولات المسجّلة لا تتغيّر.</small>
   </div>
   <div class="table-wrap">
   <table class="table">
-    <thead><tr><th>التاريخ</th><th>رقم الوصل</th><th>المبلغ</th><th>رقم القيد</th><th>الاسم في اللائحة</th><th>التلميذ في الموقع</th><th>ملاحظات</th><th>ترك</th></tr></thead>
+    <thead><tr><th>التاريخ</th><th>رقم الوصل</th><th>المبلغ</th><th>رقم القيد</th><th>الاسم في اللائحة</th><th>التلميذ في الموقع</th><th>الحالة</th><th>الأشهر</th><th>ترك</th></tr></thead>
     <tbody>
     {% for r in rows %}
-      <tr style="background:{% if r.errors %}#fdecea{% elif r.warnings %}#fff8e8{% else %}#eefaf1{% endif %}">
-        <td><input type="date" name="date_{{ r.line }}" value="{{ r.date }}"></td>
+      <tr style="background:{% if r.errors %}#fdecea{% elif r.recorded and not r.diffs %}#eefaf1{% elif r.diffs or r.warnings %}#fff8e8{% else %}#fff{% endif %}">
+        <td>{% if r.recorded %}<span dir="ltr">{{ r.day|date:"d/m/Y" }}</span>{% else %}<input type="date" name="date_{{ r.line }}" value="{{ r.date }}">{% endif %}</td>
         <td dir="ltr"><b>{{ r.receipt }}</b></td><td>{{ r.amount }}</td><td>{{ r.matricule }}</td><td>{{ r.name }}</td>
         <td>{% if r.student %}{{ r.student.matricule }} · {{ r.student.full_name }}{% else %}—{% endif %}</td>
-        <td>{% for e in r.errors %}<small style="color:#b42318">✖ {{ e }}</small><br>{% endfor %}{% for w in r.warnings %}<small class="warn-text">⚠️ {{ w }}</small><br>{% endfor %}</td>
-        <td>{% if not r.errors %}<input type="checkbox" name="skip_{{ r.line }}" value="1">{% endif %}</td>
+        <td>
+          {% if r.recorded %}{% if r.diffs %}<b>مسجّل بفروق</b>{% else %}<b>✓ مسجّل</b>{% endif %} <small>({{ r.recorded.months_label }})</small>
+          {% else %}{% if not r.errors %}<b>غير مسجّل</b>{% endif %}{% endif %}
+          {% for d in r.diffs %}<br><small class="warn-text">≠ {{ d }}</small>{% endfor %}
+          {% for e in r.errors %}<br><small style="color:#b42318">✖ {{ e }}</small>{% endfor %}
+          {% for w in r.warnings %}<br><small class="warn-text">⚠️ {{ w }}</small>{% endfor %}
+        </td>
+        <td style="min-width:10rem">{% if not r.recorded and not r.errors %}
+          {% for p in periods %}<label style="white-space:nowrap;margin-inline-end:.4rem"><input type="checkbox" name="m_{{ r.line }}" value="{{ p.index }}" {% if p.index in r.months %}checked{% endif %}> {{ p.name }}</label> {% endfor %}
+        {% endif %}</td>
+        <td>{% if not r.recorded and not r.errors %}<input type="checkbox" name="skip_{{ r.line }}" value="1">{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
   </div>
+  {% if not_listed %}
   <div class="card">
-    <button class="btn primary" onclick="return confirm('تسجيل الوصولات؟')">✅ تسجيل الوصولات</button>
-    <a class="btn" href="{% url 'evening_pay_bulk' group.id %}?year={{ year }}&reset=1">إلغاء</a>
+    <h3 style="margin-top:0">مسجّلة في الموقع لهذا القسم وليست في اللائحة ({{ not_listed|length }})</h3>
+    {% include "quiz/evening/_payments_table.html" with payments=not_listed show_student=True %}
+  </div>
+  {% endif %}
+  <div class="card">
+    {% if n_new %}<button class="btn primary" onclick="return confirm('تسجيل الوصولات غير المسجّلة؟')">✅ تسجيل الوصولات غير المسجّلة ({{ n_new }})</button>{% endif %}
+    <a class="btn" href="{% url 'evening_pay_bulk' group.id %}?year={{ year }}&reset=1">لصق لائحة أخرى</a>
   </div>
 </form>
 {% endif %}
