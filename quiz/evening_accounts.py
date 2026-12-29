@@ -340,3 +340,135 @@ def evening_receipt(request, pk):
     lines = [{"name": periods[i]["name"], "range": periods[i]["range"], "amount": a} for i, a in p.shares.items()]
     return render(request, "quiz/evening/receipt.html", {"p": p, "lines": lines, "school": SCHOOL,
                                                          **_year_ctx(p.year)})
+
+
+# ---------------------------------------------------------------- إدخال عدة وصولات دفعة واحدة
+
+BULK_KEY = "evening_bulk_receipts"
+_DATE_RE = __import__("re").compile(r"^\d{1,2}[/.\-]\d{1,2}[/.\-]\d{2,4}$")
+
+
+def _parse_bulk(text):
+    """كل سطر: التاريخ، رقم الوصل، المبلغ، رقم القيد، الاسم (بهذا الترتيب، والخانات الفارغة تُتجاهل)."""
+    from .evening import _parse_date
+    rows, errors = [], []
+    for n, line in enumerate((text or "").splitlines(), start=1):
+        cells = [c.strip() for c in line.split("\t") if c.strip()]
+        if not cells:
+            continue
+        if not _DATE_RE.match(cells[0]):
+            continue  # سطر العناوين أو ملاحظة
+        if len(cells) < 4:
+            errors.append(f"السطر {n}: يجب أن يكون فيه التاريخ ورقم الوصل والمبلغ ورقم القيد.")
+            continue
+        day = _parse_date(cells[0])
+        amount = cells[2].replace(" ", "").replace("\u00a0", "").replace("\u202f", "").replace(",", "")
+        if day is None or not amount.isdigit():
+            errors.append(f"السطر {n}: التاريخ أو المبلغ غير مفهوم ({cells[0]} / {cells[2]}).")
+            continue
+        rows.append({"line": n, "date": day.isoformat(), "receipt": cells[1][:40], "amount": int(amount),
+                     "matricule": cells[3], "name": " ".join(cells[4:])})
+    return rows, errors
+
+
+def _check_bulk(group, year, rows, months):
+    from .evening_update import name_similarity
+    students = list(group.students.all())
+    by_mat = {s.matricule: s for s in students}
+    start, _e = evening_period_dates(year, 0)
+    _s, end = evening_period_dates(year, len(EVENING_PERIODS) - 1)
+    seen = set()
+    for r in rows:
+        r["errors"], r["warnings"] = [], []
+        st = by_mat.get(r["matricule"])
+        if st and r["name"] and name_similarity(st.full_name, r["name"]) < 0.8:
+            r["warnings"].append(f"الاسم في الموقع: {st.full_name}")
+        if st is None and r["name"]:
+            best = max(students, key=lambda s: name_similarity(s.full_name, r["name"]), default=None)
+            if best and name_similarity(best.full_name, r["name"]) >= 0.9:
+                st = best
+                r["warnings"].append(f"رقم القيد في الموقع {best.matricule} (طابقته بالاسم)")
+        r["student"] = st
+        if st is None:
+            r["errors"].append("لا يوجد تلميذ بهذا الرقم ولا بهذا الاسم في القسم")
+        key = r["receipt"].lower()
+        if key in seen:
+            r["errors"].append("رقم الوصل مكرر في اللائحة")
+        seen.add(key)
+        if EveningPayment.objects.filter(receipt_no__iexact=r["receipt"], year=year).exists():
+            r["errors"].append("رقم الوصل مسجّل من قبل في الموقع")
+        day = timezone.datetime.fromisoformat(r["date"]).date()
+        if not (start - timezone.timedelta(days=60) <= day <= end):
+            r["warnings"].append(f"التاريخ {day:%d/%m/%Y} خارج السنة الدراسية {year}-{year + 1}")
+        if st and months:
+            paid = set()
+            for p in st.payments.filter(year=year):
+                paid |= set(p.shares)
+            already = [EVENING_PERIODS[i] for i in months if i in paid]
+            if already:
+                r["warnings"].append("دفع من قبل عن: " + "، ".join(already))
+    return rows
+
+
+@admin_required
+def evening_pay_bulk(request, group_id):
+    group = get_object_or_404(EveningGroup, pk=group_id)
+    year = _year(request)
+    here = f"{reverse('evening_pay_bulk', args=[group.id])}?year={year}"
+    ctx = {"group": group, "tab": "pay", "periods": _periods(year), **_year_ctx(year)}
+    if request.method == "POST" and request.POST.get("step") == "apply":
+        saved = request.session.get(BULK_KEY) or {}
+        if saved.get("group") != group.id or saved.get("year") != year:
+            messages.error(request, "انتهت المعاينة. الصق اللائحة مرة أخرى.")
+            return redirect(here)
+        months = saved["months"]
+        rows = _check_bulk(group, year, saved["rows"], months)
+        for r in rows:
+            raw = _clean(request.POST.get(f"date_{r['line']}"))
+            if raw:
+                r["date"] = raw
+        done, skipped = [], []
+        for r in rows:
+            if r["errors"] or request.POST.get(f"skip_{r['line']}"):
+                skipped.append(r["receipt"])
+                continue
+            n = len(months)
+            base, extra = divmod(r["amount"], n)
+            shares = [base + (1 if k < extra else 0) for k in range(n)]
+            EveningPayment.objects.create(
+                student=r["student"], year=year, amount=r["amount"], receipt_no=r["receipt"],
+                months=",".join(f"{i}:{a}" for i, a in zip(months, shares)),
+                paid_on=_date(r["date"]), recorded_by=request.user)
+            done.append(r["receipt"])
+        request.session.pop(BULK_KEY, None)
+        msg = f"تم تسجيل {len(done)} وصل عن {'، '.join(EVENING_PERIODS[i] for i in months)}"
+        messages.success(request, msg + (f": {done[0]} … {done[-1]}." if done else "."))
+        if skipped:
+            messages.warning(request, "لم تُسجَّل: " + "، ".join(skipped))
+        return redirect(f"{reverse('evening_pay', args=[group.id])}?year={year}")
+    if request.method == "POST":
+        months = sorted({int(m) for m in request.POST.getlist("months")
+                         if m.isdigit() and int(m) < len(EVENING_PERIODS)})
+        rows, errors = _parse_bulk(request.POST.get("text"))
+        if not months:
+            errors.append("اختر الشهر الذي تخصّه هذه الوصولات.")
+        if not rows and not errors:
+            errors.append("الصق الوصولات أولاً.")
+        if errors:
+            for e in errors[:15]:
+                messages.error(request, e)
+            return render(request, "quiz/evening/pay_bulk.html", {**ctx, "text": request.POST.get("text", ""),
+                                                                  "months": months})
+        request.session[BULK_KEY] = {"group": group.id, "year": year, "months": months, "rows": rows}
+        return redirect(here)
+    if request.GET.get("reset"):
+        request.session.pop(BULK_KEY, None)
+        return redirect(here)
+    saved = request.session.get(BULK_KEY)
+    if saved and saved.get("group") == group.id and saved.get("year") == year:
+        rows = _check_bulk(group, year, saved["rows"], saved["months"])
+        for r in rows:
+            r["day"] = timezone.datetime.fromisoformat(r["date"]).date()
+        ctx.update(rows=rows, months_label="، ".join(EVENING_PERIODS[i] for i in saved["months"]),
+                   ok=sum(1 for r in rows if not r["errors"]), total=sum(r["amount"] for r in rows if not r["errors"]))
+    return render(request, "quiz/evening/pay_bulk.html", ctx)

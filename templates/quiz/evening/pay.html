@@ -21,7 +21,8 @@
 {% block content %}
 <div class="page-head">
   <h1>🧾 الدفع · <span dir="ltr">{{ group.code }}</span></h1>
-  <div class="actions"><a class="btn" href="{% url 'evening_account' group.id %}?year={{ year }}">💰 صفحة العرض</a></div>
+  <div class="actions"><a class="btn primary" href="{% url 'evening_pay_bulk' group.id %}?year={{ year }}">📋 إدخال عدة وصولات دفعة واحدة</a>
+    <a class="btn" href="{% url 'evening_account' group.id %}?year={{ year }}">💰 صفحة العرض</a></div>
 </div>
 {% include "quiz/evening/_tabs.html" %}
 {% with url_name="evening_pay" %}{% include "quiz/evening/_money_head.html" %}{% endwith %}

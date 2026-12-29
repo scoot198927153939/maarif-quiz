@@ -1871,3 +1871,33 @@ class EveningUpdateTests(TestCase):
         st = EveningStudent.objects.create(group=g, matricule="2031", full_name="س")
         u = st.ensure_account()
         self.assertEqual([c.code for c in Video.classes_for_student(u)], ["5MA"])
+
+
+class EveningBulkReceiptsTests(TestCase):
+    def setUp(self):
+        import datetime
+        from .models import EveningGroup, EveningPayment, EveningStudent
+        self.admin = User.objects.create_user("boss", password="x", role=User.ADMIN)
+        self.g = EveningGroup.objects.create(code="4ASCS", monthly_fee=3000)
+        mk = lambda m, n: EveningStudent.objects.create(group=self.g, matricule=m, full_name=n,
+                                                        registered_on=datetime.date(2026, 10, 15))
+        self.a, self.b, self.c = mk("2024", "نهلة اسويدات"), mk("2029", "محمد عبد الحميد"), mk("2015", "فاطمة احمدو")
+        EveningPayment.objects.create(student=self.c, year=2026, amount=3000, receipt_no="3700", months="0")
+        self.client.force_login(self.admin)
+
+    def test_preview_then_apply(self):
+        from .models import EveningPayment
+        url = reverse("evening_pay_bulk", args=[self.g.id]) + "?year=2026"
+        text = ("09/12/2026\t\t3723\t3 000\t2024\tنهلة اسويدات\n"
+                "09/12/2026\t\t3724\t3 000\t2029\tمحمد عبد الحميد\n"
+                "16/02/2026\t\t3700\t3 000\t2015\tفاطمة احمدو\n"
+                "عن شهر dec قم بادخالها\n")
+        self.client.post(url, {"text": text, "months": ["2"], "year": "2026"})
+        resp = self.client.get(url)
+        self.assertContains(resp, "رقم الوصل مسجّل من قبل")
+        self.assertEqual(EveningPayment.objects.count(), 1)
+        self.client.post(url, {"step": "apply", "year": "2026"})
+        p = EveningPayment.objects.get(receipt_no="3723")
+        self.assertEqual((p.student_id, p.amount, p.shares, str(p.paid_on)), (self.a.id, 3000, {2: 3000}, "2026-12-09"))
+        self.assertTrue(EveningPayment.objects.filter(receipt_no="3724", student=self.b).exists())
+        self.assertEqual(EveningPayment.objects.count(), 3)
