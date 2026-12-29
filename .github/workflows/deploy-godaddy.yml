@@ -116,6 +116,13 @@ jobs:
           done
           echo "::error::Server did not deploy this commit in time"; exit 1
 
+      - name: Show the data import report (if any)
+        continue-on-error: true
+        run: |
+          curl -sS -G -H "Authorization: cpanel $CPANEL_USER:$CPANEL_TOKEN" "$API/Fileman/get_file_content" \
+            --data-urlencode "dir=$REPO_ROOT/tmp" --data-urlencode "file=import_report.txt" > report.json || true
+          python3 -c 'import json; print((json.load(open("report.json")).get("data") or {}).get("content") or "(no report)")' || true
+
       - name: Check the site answers
         run: |
           for i in $(seq 1 12); do
