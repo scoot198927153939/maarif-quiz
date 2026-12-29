@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import activity, attendance, evening, evening_accounts, grades, guardians, parent, lessons, library, timetable, videos, views
+from . import activity, attendance, evening, evening_accounts, evening_update, grades, guardians, parent, lessons, library, timetable, videos, views
 
 urlpatterns = [
     path("", views.home, name="home"),
@@ -40,6 +40,7 @@ urlpatterns = [
     path("manage/activity/", activity.activity_report, name="activity_report"),
     path("evening/", evening.evening_home, name="evening_home"),
     path("evening/import/", evening.evening_import, name="evening_import"),
+    path("evening/update/", evening_update.evening_update, name="evening_update"),
     path("evening/teachers/", evening.evening_teachers, name="evening_teachers"),
     path("evening/teachers/monthly/", evening.evening_teachers_monthly, name="evening_teachers_monthly"),
     path("guardians/", guardians.guardians_home, name="guardians_home"),

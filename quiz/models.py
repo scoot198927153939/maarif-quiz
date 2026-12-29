@@ -1088,12 +1088,13 @@ class Video(models.Model):
 
     @classmethod
     def classes_for_student(cls, student):
-        """مستوى التلميذ، ومستوى كل مجموعة مسائية هو فيها (G1_7SN ← 7SN)."""
+        """مستوى التلميذ، ومستوى كل مجموعة مسائية هو فيها (G1_7SN أو 7SNCS ← 7SN)."""
         codes = set()
         if student.classe_id:
             codes.add(student.classe.code)
         for r in student.evening_records.filter(is_active=True).select_related("group"):
-            codes.add(r.group.code.rsplit("_", 1)[-1].upper())
+            m = re.search(r"\d(?:AS|MA|SN|AF)", r.group.code.upper())
+            codes.add(m.group(0) if m else r.group.code.rsplit("_", 1)[-1].upper())
         return Classe.objects.filter(code__in=codes)
 
 

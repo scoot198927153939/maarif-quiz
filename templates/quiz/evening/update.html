@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}تحديث بيانات التلاميذ المسائيين{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>🔄 تحديث بيانات تلاميذ الحصص المسائية</h1>
+  <div class="actions"><a class="btn" href="{% url 'evening_home' %}">→ الحصص المسائية</a></div>
+</div>
+
+{% if not items %}
+<div class="card">
+  <p>الصق اللائحة الجديدة كما هي من Excel: <b>رقم القيد، الاسم، القسم، هاتف الوكيل، الواتساب</b> (عمود لكل معلومة).
+    أو اختر ملف Excel بالأعمدة نفسها وبالترتيب نفسه.</p>
+  <form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    <textarea name="text" rows="14" style="width:100%;font-family:inherit" placeholder="2000	زيدان محمد العربي	4ASCS	36343740	22343740">{{ text }}</textarea>
+    <p><input type="file" name="file" accept=".xlsx"> <small class="muted">(اختياري بدل اللصق)</small></p>
+    <button class="btn primary">معاينة المطابقة</button>
+  </form>
+  <small class="muted d-block">لا يتغيّر شيء في هذه الخطوة. ستظهر لك مطابقة كل سطر بتلميذ موجود (بالاسم ورقم الهاتف) لتراجعها، ثم تؤكد.
+    الدفعات والأشهر الخاصة والغياب تبقى مع التلميذ نفسه.</small>
+</div>
+{% else %}
+<form method="post">
+  {% csrf_token %}<input type="hidden" name="step" value="apply">
+  <div class="card">
+    <h3 style="margin-top:0">الخلاصة</h3>
+    <p>
+      <span class="badge ok">الاسم والهاتف: {{ counts.strong|default:0 }}</span>
+      <span class="badge warn">الاسم فقط: {{ counts.name|default:0 }}</span>
+      <span class="badge warn">الهاتف + اسم قريب: {{ counts.phone|default:0 }}</span>
+      <span class="badge ko">بدون مطابقة (جديد): {{ counts.new|default:0 }}</span>
+      <span class="badge">غير موجودين في اللائحة: {{ missing|length }}</span>
+    </p>
+    {% for old, new in renames %}<p>🏷️ سيُعاد تسمية القسم <b dir="ltr">{{ old }}</b> إلى <b dir="ltr">{{ new }}</b> (تبقى رسومه وأساتذته وامتحاناته).</p>{% endfor %}
+    {% for code in creates %}<p>➕ سيُنشأ قسم جديد <b dir="ltr">{{ code }}</b>.</p>{% endfor %}
+    <small class="muted d-block">راجع خاصة الأسطر الصفراء والحمراء. يمكنك تغيير الاختيار في عمود «يُطابق». الخانة الفارغة في اللائحة لا تمحو الرقم القديم.</small>
+  </div>
+
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>السطر</th><th>رقم القيد الجديد</th><th>الاسم في اللائحة</th><th>القسم</th><th>الهاتف</th><th>الواتساب</th>
+      <th>المطابقة</th><th>يُطابق</th></tr></thead>
+    <tbody>
+    {% for it in items %}
+      <tr style="background:{% if it.level == 'strong' %}#eefaf1{% elif it.level %}#fff8e8{% else %}#fdecea{% endif %}">
+        <td>{{ it.row.line }}</td><td>{{ it.row.matricule }}</td><td>{{ it.row.name }}</td>
+        <td dir="ltr">{{ it.row.group }}</td><td dir="ltr">{{ it.row.phone|default:"—" }}</td><td dir="ltr">{{ it.row.whatsapp|default:"—" }}</td>
+        <td>
+          {% if it.student %}<b>{{ it.level_label }}</b><br><small>{{ it.student.full_name }} · {{ it.student.matricule }} · <span dir="ltr">{{ it.student.group.code }}</span> · <span dir="ltr">{{ it.student.guardian_phone|default:"—" }} / {{ it.student.whatsapp|default:"—" }}</span></small>
+          {% else %}<b>لا يوجد</b>{% endif %}
+          {% for w in it.warnings %}<br><small class="warn-text">⚠️ {{ w }}</small>{% endfor %}
+        </td>
+        <td>
+          <select name="row_{{ it.i }}" style="max-width:16rem">
+            {% if it.candidates %}<optgroup label="الأقرب">
+            {% for c, lvl in it.candidates %}<option value="{{ c.id }}" {% if it.student and c.id == it.student.id %}selected{% endif %}>{{ c.full_name }} ({{ c.matricule }} · {{ c.group.code }})</option>{% endfor %}
+            </optgroup>{% endif %}
+            <option value="new" {% if not it.student %}selected{% endif %}>➕ تلميذ جديد</option>
+            <option value="skip">✖ تجاهل هذا السطر</option>
+            <optgroup label="كل التلاميذ">
+            {% for c in all_students %}<option value="{{ c.id }}">{{ c.full_name }} ({{ c.matricule }} · {{ c.group.code }})</option>{% endfor %}
+            </optgroup>
+          </select>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+
+  {% if missing %}
+  <div class="card">
+    <h3 style="margin-top:0">تلاميذ موجودون في الموقع وليسوا في اللائحة ({{ missing|length }})</h3>
+    <p class="muted">لن يتغيّر شيء فيهم إلا إذا أشرت عليهم هنا: الإشارة = إيقافه (يُخفى من اللوائح، وتبقى دفعاته وغيابه محفوظة).</p>
+    <table class="table">
+      <thead><tr><th>إيقاف</th><th>رقم القيد</th><th>الاسم</th><th>القسم</th><th>الهاتف</th><th>الواتساب</th></tr></thead>
+      <tbody>
+      {% for s in missing %}
+        <tr><td><input type="checkbox" name="deactivate" value="{{ s.id }}"></td><td>{{ s.matricule }}</td><td>{{ s.full_name }}</td>
+          <td dir="ltr">{{ s.group.code }}</td><td dir="ltr">{{ s.guardian_phone|default:"—" }}</td><td dir="ltr">{{ s.whatsapp|default:"—" }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  <div class="card">
+    <button class="btn primary" onclick="return confirm('تطبيق التحديث على كل الأسطر المختارة؟')">✅ تأكيد وتطبيق التحديث</button>
+    <a class="btn" href="{% url 'evening_update' %}?reset=1">إلغاء ولصق لائحة أخرى</a>
+  </div>
+</form>
+{% endif %}
+{% endblock %}
