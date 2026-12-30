@@ -2154,6 +2154,9 @@ class TuitionStudentsImportTests(TestCase):
             "1102\t\tسلمى زين\t5SN1\t49899899\t8,61599E+12\t\t\t\t\t\t\t\n"
             "1116\t10%\tامنة النهاه تاج الدين\t2AS1\t36657755\t36657755\t\tAminetou Nahah Tajidine\t9259241895\tRIM0802203\t26/09/2013\t\t\n"
             "1283\t\tمريم محمد سالم الصوفي\t7SN3\t26320109\t22310109\t1\t\t\t\t\t\t\n"
+            "1166\t\tسكينة محمد خونه\t1AS1\t36306051\t34647750936\t\t\t\t\t\t\t\n"
+            "1103\t\tسلمى زين\t5SN1\t49899899\t008615988534040\t\t\t\t\t\t\t\n"
+            "1204\t\tمحمد سالم مولاي احمد\t2AS2\t383616386\t22015637\t\t\t\t\t\t\t\n"
             "1348\t\tمريم محمد سالم الصوفي\t7SN3\t22310109\t26320109\t1\t\t\t\t\t\t\n")
 
     def setUp(self):
@@ -2171,6 +2174,9 @@ class TuitionStudentsImportTests(TestCase):
         self.client.post(url, {"text": self.TEXT, "year": "2026"})
         resp = self.client.get(url)
         self.assertContains(resp, "TEL2W غير مفهوم")
+        self.assertContains(resp, "TEL1 فيه 9 أرقام")
+        self.assertNotContains(resp, "34647750936)")
+        self.assertNotContains(resp, "8615988534040)")
         self.assertContains(resp, "نفس الاسم برقم القيد 1348")
         self.assertContains(resp, "القسم: 3AS1 ← 3AS2")
         self.client.post(url, {"step": "apply", "year": "2026"})
@@ -2187,6 +2193,9 @@ class TuitionStudentsImportTests(TestCase):
         self.assertEqual((a.birth_date, a.birth_place), (datetime.date(2013, 9, 26), ""))
         self.assertEqual(User.objects.get(matricule="1102").guardian_phone2, "")
         self.assertEqual(TuitionAccount.objects.get(student__matricule="1007").discount, 10)
+        self.assertEqual(User.objects.get(matricule="1166").wa_link, "https://wa.me/34647750936")
+        self.assertEqual(User.objects.get(matricule="1103").wa_link, "https://wa.me/8615988534040")
+        self.assertEqual(User.objects.get(matricule="1001").wa_link, "https://wa.me/22222343740")
         # receipts added later are refunded in full for a withdrawn student
         TuitionPayment.objects.create(student=u, year=2026, receipt_no="1", amount=12250)
         resp = self.client.get(reverse("tuition_home") + "?year=2026&show=withdrawn")
