@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "base.html" %}{% load evening_extras %}
 {% block title %}تعديل الوصل {{ p.receipt_no }}{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -22,13 +22,25 @@
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px">
       {% for per in periods %}<label style="border:1px solid #cfd8d5;border-radius:10px;padding:.5rem .6rem;background:#fff">
         {{ per.name }} <small class="muted" dir="ltr">({{ per.range }})</small>
-        <input type="number" class="m-amt" name="amt_{{ per.index }}" min="0" value="{{ per.amt }}" style="width:100%;box-sizing:border-box;margin-top:.3rem"></label>{% endfor %}
+        <input type="number" class="m-amt" name="amt_{{ per.index }}" min="0" value="{{ per.amt }}" style="width:100%;box-sizing:border-box;margin-top:.3rem">
+        {% if per.due %}<span style="display:flex;gap:4px;margin-top:.3rem"><button type="button" class="btn small" style="flex:1" data-set="{{ per.due }}">كامل</button><button type="button" class="btn small" style="flex:1" data-set="{{ per.due|half }}">نصف</button></span>{% endif %}</label>{% endfor %}
     </div>
     <p>المبلغ الكلي: <b id="total">{{ p.amount }}</b> أوقية <small class="muted">(مجموع الأشهر)</small></p>
     <button class="btn primary">💾 حفظ التعديل</button>
   </form>
 </div>
 <script>
+function sumAll() {
+  var t = 0; document.querySelectorAll(".m-amt").forEach(function (x) { t += parseInt(x.value || 0, 10) || 0; });
+  document.getElementById("total").textContent = t;
+}
+document.querySelectorAll("[data-set]").forEach(function (b) {
+  b.addEventListener("click", function () {
+    var inp = b.closest("label").querySelector(".m-amt");
+    inp.value = inp.value === b.dataset.set ? "" : b.dataset.set;
+    sumAll();
+  });
+});
 document.querySelectorAll(".m-amt").forEach(function (i) {
   i.addEventListener("input", function () {
     var t = 0; document.querySelectorAll(".m-amt").forEach(function (x) { t += parseInt(x.value || 0, 10) || 0; });
