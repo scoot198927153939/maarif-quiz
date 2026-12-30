@@ -102,6 +102,12 @@ class User(AbstractUser):
     last_seen = models.DateTimeField("آخر نشاط", null=True, blank=True)
     # التلميذ يُطلب منه تغيير كلمة المرور عند الدخول ما دامت هي التي وضعتها الإدارة
     must_change_password = models.BooleanField("يجب تغيير كلمة المرور", default=False)
+    # بيانات التلميذ الإدارية (من لائحة التلاميذ في المحاسبة)
+    name_latin = models.CharField("الاسم بالحروف اللاتينية", max_length=150, blank=True)
+    nni = models.CharField("الرقم الوطني NNI", max_length=30, blank=True)
+    rim = models.CharField("رقم RIM", max_length=30, blank=True)
+    birth_place = models.CharField("مكان الميلاد", max_length=100, blank=True)
+    birth_date = models.DateField("تاريخ الميلاد", null=True, blank=True)
     # التلميذ: وكيله (يجمع الإخوة تحت وكيل واحد، بعد تأكيد المشرف في صفحة «الوكلاء»)
     guardian = models.ForeignKey(
         "Guardian", null=True, blank=True, on_delete=models.SET_NULL,
@@ -1196,6 +1202,8 @@ class TuitionAccount(models.Model):
     discount_note = models.CharField("سبب الخصم", max_length=255, blank=True)
     withdrawn_on = models.DateField("تاريخ الانسحاب", null=True, blank=True)
     refund_amount = models.PositiveIntegerField("المبلغ المُرجَع", default=0)
+    # أُرجع له كل ما دفع: المُرجَع يتبع مجموع وصولاته حتى لو أُدخلت بعد الانسحاب
+    refund_all = models.BooleanField("أُرجع له كل المبلغ", default=False)
     refund_note = models.CharField("ملاحظة الانسحاب", max_length=255, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 

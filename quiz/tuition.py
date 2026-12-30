@@ -76,7 +76,7 @@ def _summary(student, fee, account, paid, today, year):
     discount = account.discount if account else 0
     due = due_after_discount(fee, discount)
     half = (due + 1) // 2
-    refund = account.refund_amount if account and account.withdrawn_on else 0
+    refund = (paid if account.refund_all else account.refund_amount) if account and account.withdrawn_on else 0
     if account and account.withdrawn_on:
         status = "withdrawn"
     elif not fee:
@@ -278,6 +278,7 @@ def tuition_student(request, student_id):
             account = account or TuitionAccount(student=student, year=year)
             account.withdrawn_on = _date(request.POST.get("withdrawn_on"))
             account.refund_amount = refund
+            account.refund_all = kind == "all"
             account.refund_note = _clean(request.POST.get("refund_note"))[:255]
             account.save()
             student.is_active = False
@@ -288,7 +289,7 @@ def tuition_student(request, student_id):
                              + " لا يظهر في الغياب ولا في الامتحانات، وأُوقف حسابه"
                              + ("، وأُوقف حساب وكيله (لا تلميذ آخر له)." if g is False else "."))
         elif action == "unwithdraw" and account and account.withdrawn_on:
-            account.withdrawn_on, account.refund_amount, account.refund_note = None, 0, ""
+            account.withdrawn_on, account.refund_amount, account.refund_all, account.refund_note = None, 0, False, ""
             account.save()
             student.is_active = True
             student.save(update_fields=["is_active"])

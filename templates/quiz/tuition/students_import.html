@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}استيراد التلاميذ · المحاسبة{% endblock %}
+{% block content %}
+<div class="page-head"><h1>👥 استيراد لائحة التلاميذ · <span dir="ltr">{{ year_label }}</span></h1></div>
+{% with tab="students" %}{% include "quiz/tuition/_nav.html" %}{% endwith %}
+
+{% if not rows %}
+<div class="card">
+  <form method="post" enctype="multipart/form-data">
+    {% csrf_token %}<input type="hidden" name="year" value="{{ year }}">
+    <p><b>الصق الجدول من Excel مع سطر العناوين</b>، أو اختر الملف:
+      MATR، POUR، الاسم، القسم، TEL1، TEL2W، Retiré، Student Name، NNI، RIM، Birth Place، Birth Date.</p>
+    <p><input type="file" name="file" accept=".xlsx"></p>
+    <textarea name="text" rows="14" style="width:100%;font-family:inherit" placeholder="MATR	POUR	الاسم	القسم	TEL1	TEL2W	Retiré	Student Name	NNI	RIM	Birth Place	Birth Date">{{ text }}</textarea>
+    <button class="btn primary">مراجعة ومعاينة</button>
+  </form>
+  <small class="muted d-block">لا يتغيّر شيء في هذه الخطوة. التلميذ يُعرف برقم قيده؛ الجديد يُنشأ حسابه (اسم المستخدم وكلمة المرور = رقم القيد).
+  POUR = نسبة الخصم (فارغ = 0%). Retiré = 1: انسحب وأُرجع له كل ما دفع، فلا يظهر في الغياب ولا الامتحانات ويتوقف حسابه وحساب وكيله إن لم يبق له تلميذ.
+  الخانة الفارغة لا تمسح المعلومة الموجودة في الموقع.</small>
+</div>
+{% else %}
+<form method="post">
+  {% csrf_token %}<input type="hidden" name="step" value="apply"><input type="hidden" name="year" value="{{ year }}">
+  <div class="card">
+    <p>
+      <span class="badge">جدد: {{ n_new }}</span>
+      <span class="badge warn">تتغيّر بياناتهم: {{ n_changed }}</span>
+      <span class="badge ok">بدون تغيير: {{ n_same }}</span>
+      <span class="badge warn">فيها تنبيه: {{ n_warn }}</span>
+      <span class="badge ko">فيها خطأ (لن تُستورد): {{ n_bad }}</span>
+    </p>
+    <p>{{ rows|length }} تلميذ في اللائحة · لهم خصم: {{ n_disc }} · منسحبون (Retiré): {{ n_retired }} · مسجّلون في الموقع وليسوا في اللائحة: {{ missing|length }}</p>
+    <small class="muted d-block">الأخطاء ثم التنبيهات ثم التغييرات أولاً. علّم «ترك» على أي سطر لا تريد استيراده.</small>
+  </div>
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>السطر</th><th>رقم القيد</th><th>الاسم</th><th>القسم</th><th>الخصم</th><th>TEL1</th><th>TEL2W</th><th>Retiré</th><th>ما سيحدث</th><th>ترك</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr style="background:{% if r.errors %}#fdecea{% elif r.warnings %}#fff8e8{% elif r.new %}#eef3fb{% elif r.changes %}#fff{% else %}#eefaf1{% endif %}">
+        <td>{{ r.line }}</td><td><b>{{ r.matricule }}</b></td><td>{{ r.name }}{% if r.name_latin %}<br><small dir="ltr">{{ r.name_latin }}</small>{% endif %}</td>
+        <td dir="ltr">{{ r.section }}</td><td>{% if r.pct %}{{ r.pct }}%{% endif %}</td>
+        <td dir="ltr">{{ r.phone1|default_if_none:"؟" }}</td><td dir="ltr">{{ r.phone2|default_if_none:"؟" }}</td>
+        <td>{% if r.retired %}<b>1</b>{% endif %}</td>
+        <td>{% for e in r.errors %}<small style="color:#b42318">✖ {{ e }}</small><br>{% endfor %}
+          {% if not r.errors %}{% if r.new %}<b>تلميذ جديد</b>{% elif not r.changes %}<small class="muted">لا تغيير</small>{% endif %}{% endif %}
+          {% for c in r.changes %}<small>• {{ c }}</small><br>{% endfor %}
+          {% for w in r.warnings %}<small class="warn-text">⚠️ {{ w }}</small><br>{% endfor %}</td>
+        <td>{% if not r.errors %}<input type="checkbox" name="skip_{{ r.line }}" value="1">{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% if missing %}
+  <details class="card"><summary><b>مسجّلون في الموقع وليسوا في اللائحة ({{ missing|length }})</b> · لن يتغيّروا</summary>
+    <p>{% for u in missing %}{{ u.matricule }} · {{ u.full_name }} ({{ u.section.code|default:"" }}){% if not forloop.last %}، {% endif %}{% endfor %}</p>
+  </details>
+  {% endif %}
+  <div class="card">
+    <button class="btn primary" onclick="return confirm('استيراد التلاميذ وحفظ الخصومات والانسحابات؟')">✅ تأكيد الاستيراد</button>
+    <a class="btn" href="{% url 'tuition_students_import' %}?year={{ year }}&reset=1">لصق لائحة أخرى</a>
+  </div>
+</form>
+{% endif %}
+{% endblock %}
