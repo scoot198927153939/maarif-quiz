@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "base.html" %}{% load evening_extras %}
 {% block title %}إدخال ومراجعة الوصولات · {{ group.code }}{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -31,7 +31,7 @@
       <span class="badge">في الموقع وليس في اللائحة: {{ not_listed|length }}</span>
     </p>
     <p>مجموع اللائحة: <b>{{ total_list }}</b> أوقية · مجموع المسجّل في الموقع لهذا القسم: <b>{{ total_site }}</b> أوقية</p>
-    <small class="muted d-block">عند التأكيد تُسجَّل الوصولات غير المسجّلة فقط، بالأشهر المؤشّر عليها. الوصولات المسجّلة لا تتغيّر.</small>
+    <small class="muted d-block">عند التأكيد تُسجَّل الوصولات غير المسجّلة فقط، بالأشهر المختارة: «كامل» أو «نصف» شهر. يُقسم مبلغ الوصل على الأشهر بنسبة المطلوب في كل منها. الوصولات المسجّلة لا تتغيّر.</small>
   </div>
   <div class="table-wrap">
   <table class="table">
@@ -50,7 +50,10 @@
           {% for w in r.warnings %}<br><small class="warn-text">⚠️ {{ w }}</small>{% endfor %}
         </td>
         <td style="min-width:10rem">{% if not r.recorded and not r.errors %}
-          {% for p in periods %}<label style="white-space:nowrap;margin-inline-end:.4rem"><input type="checkbox" name="m_{{ r.line }}" value="{{ p.index }}" {% if p.index in r.months %}checked{% endif %}> {{ p.name }}</label> {% endfor %}
+          {% for p in periods %}{% with v=r.plan|get_item:p.index %}<label style="white-space:nowrap;margin-inline-end:.3rem;display:inline-block">{{ p.name }}
+            <select name="m_{{ r.line }}_{{ p.index }}" style="{% if v %}background:#e3f4e9;font-weight:700{% endif %}">
+              <option value="">—</option><option value="full" {% if v == 'full' %}selected{% endif %}>كامل</option><option value="half" {% if v == 'half' %}selected{% endif %}>نصف</option>
+            </select></label>{% endwith %} {% endfor %}
         {% endif %}</td>
         <td>{% if not r.recorded and not r.errors %}<input type="checkbox" name="skip_{{ r.line }}" value="1">{% endif %}</td>
       </tr>

@@ -1882,6 +1882,7 @@ class EveningBulkReceiptsTests(TestCase):
         mk = lambda m, n: EveningStudent.objects.create(group=self.g, matricule=m, full_name=n,
                                                         registered_on=datetime.date(2026, 10, 15))
         self.a, self.b, self.c = mk("2024", "نهلة اسويدات"), mk("2001", "محمد فال امعيليم"), mk("2015", "فاطمة احمدو")
+        self.d = mk("2009", "محمد سيدي محمد عبد الدائم")
         EveningPayment.objects.create(student=self.c, year=2026, amount=3000, receipt_no="3706", months="1",
                                       paid_on=datetime.date(2026, 11, 6))
         EveningPayment.objects.create(student=self.c, year=2026, amount=3000, receipt_no="3600", months="0")
@@ -1892,7 +1893,7 @@ class EveningBulkReceiptsTests(TestCase):
         url = reverse("evening_pay_bulk", args=[self.g.id]) + "?year=2026"
         text = ("06/11/2026\t\t3706\t3 000\t2015\tفاطمة احمدو\t4ASCS\n"
                 "25/11/2026\t\t3713\t6 000\t2001\tمحمد فال امعيليم\t4ASCS\n"
-                "02/12/2026\t\t3716\t6 000\t2015\tفاطمة احمدو\t4ASCS\n"
+                "02/12/2026\t\t3716\t6 000\t2009\tمحمد سيدي محمد عبد الدائم\t4ASCS\n"
                 "09/12/2026\t\t3723\t3 000\t2024\tنهلة اسويدات\t4ASCS\n"
                 "16/02/2026\t\t3727\t3 000\t2024\tنهلة اسويدات\t4ASCS\n"
                 "تحقق من هذ جميع الدفعات\n")
@@ -1907,13 +1908,25 @@ class EveningBulkReceiptsTests(TestCase):
         self.assertEqual(rows["3716"]["months"], [1, 2])
         self.assertEqual(rows["3727"]["months"], [])
         self.assertEqual([p.receipt_no for p in resp.context["not_listed"]], ["3600"])
-        self.client.post(url, {"step": "apply", "year": "2026", "m_2": ["1", "2"], "m_4": ["2"],
-                               "date_5": "2026-12-16", "m_5": ["3"], "skip_3": "1"})
+        self.client.post(url, {"step": "apply", "year": "2026", "m_2_1": "full", "m_2_2": "full", "m_4_2": "full",
+                               "date_5": "2026-12-16", "m_5_3": "half", "skip_3": "1"})
         self.assertEqual(EveningPayment.objects.get(receipt_no="3713").shares, {1: 3000, 2: 3000})
         p = EveningPayment.objects.get(receipt_no="3723")
         self.assertEqual((p.student_id, p.shares, str(p.paid_on)), (self.a.id, {2: 3000}, "2026-12-09"))
-        self.assertEqual(str(EveningPayment.objects.get(receipt_no="3727").paid_on), "2026-12-16")
+        p27 = EveningPayment.objects.get(receipt_no="3727")
+        self.assertEqual((str(p27.paid_on), p27.shares), ("2026-12-16", {3: 3000}))
         self.assertEqual(EveningPayment.objects.count(), 5)
+
+    def test_suggest_half_months(self):
+        import datetime
+        from .evening_accounts import _month_due, _plan_shares, _suggest_plan
+        dues = _month_due(4000, {}, 9, True)  # باكالوريا: أكتوبر 2000
+        plan, left = _suggest_plan(24000, dues, 0, datetime.date(2026, 10, 9), set())
+        self.assertEqual((plan, left), ({0: "full", 1: "full", 2: "full", 3: "full", 4: "full", 5: "full", 6: "half"}, 0))
+        plan, left = _suggest_plan(3000, _month_due(3000, {}, 9, True), 1, datetime.date(2026, 11, 11), set())
+        self.assertEqual(plan, {1: "full"})
+        self.assertEqual(_plan_shares(4500, {0: "full", 1: "full"}, _month_due(3000, {}, 9, True)), {0: 1500, 1: 3000})
+        self.assertEqual(_plan_shares(1500, {2: "half"}, _month_due(3000, {}, 9, False)), {2: 1500})
 
 
 class EveningCalendarMonthsTests(TestCase):

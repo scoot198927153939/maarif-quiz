@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "base.html" %}{% load evening_extras %}
 {% block title %}الدفع · {{ group.code }}{% endblock %}
 {% block head %}
 <style>
@@ -11,6 +11,8 @@
   .months-pick .mf { border:1px solid #cfd8d5; border-radius:10px; padding:.5rem .6rem; background:#fff; }
   .months-pick .mf-off { background:#e6e6e6; }
   .months-pick .mf-sp { background:#fff7e6; border-color:#b26b00; }
+  .months-pick .mbtns { display:flex; gap:4px; margin-top:.3rem; }
+  .months-pick .mbtns .btn { flex:1; padding:.15rem .3rem; }
   .months-pick .m-amt { width:100%; margin-top:.35rem; font-size:1.05rem; box-sizing:border-box; }
   .split-preview { background:#f3f8f6; border-radius:10px; padding:.6rem .8rem; margin:.4rem 0; font-weight:600; }
   .pay-grid { display:flex; flex-wrap:wrap; gap:.6rem 1rem; align-items:end; }
@@ -47,13 +49,14 @@
     <h4 style="margin:.9rem 0 0">الأشهر التي يخصّها الدفع، وكم يخص كل شهر
       <button type="button" class="btn small" onclick="pickAll(true)">✔ جميع الأشهر</button>
       <button type="button" class="btn small" onclick="pickAll(false)">✗ إلغاء</button></h4>
-    <small class="muted d-block">علّم الأشهر فيُقسم المبلغ عليها بالتساوي، ثم عدّل مبلغ أي شهر كما تريد. يجب أن يساوي مجموع الأشهر المبلغ المدفوع.</small>
+    <small class="muted d-block">علّم الأشهر فيُقسم المبلغ عليها بالتساوي، أو اضغط «كامل» أو «نصف» في أي شهر، ثم عدّل مبلغ أي شهر كما تريد. يجب أن يساوي مجموع الأشهر المبلغ المدفوع.</small>
     <div class="months-pick">
       {% for p in periods %}
       <label><input type="checkbox" name="months" value="{{ p.index }}" {% if p.checked %}checked{% endif %}> <b>{{ p.name }}</b>
         <small dir="ltr">{{ p.range }}</small>
         {% if student %}<small>{% if p.paid %}<span class="paid">مدفوع: {{ p.paid }}</span>{% else %}لم يُدفع شيء{% endif %}{% if p.off %} · <b>ملغى</b>{% elif p.due %} من {{ p.due }}{% endif %}</small>{% endif %}
         <input type="number" class="m-amt" name="amt_{{ p.index }}" data-i="{{ p.index }}" min="0" placeholder="المبلغ" value="{{ p.amt }}">
+        {% if p.due %}<span class="mbtns"><button type="button" class="btn small" data-set="{{ p.due }}">كامل</button><button type="button" class="btn small" data-set="{{ p.due|half }}">نصف</button></span>{% endif %}
       </label>
       {% endfor %}
     </div>
@@ -171,6 +174,15 @@
   boxes.forEach(function (c) { c.addEventListener("change", split); });
   form.querySelectorAll(".m-amt").forEach(function (inp) {
     inp.addEventListener("input", check);
+  });
+  form.querySelectorAll("[data-set]").forEach(function (b) {  // شهر كامل أو نصف شهر
+    b.addEventListener("click", function (e) {
+      e.preventDefault();
+      var inp = b.closest("label").querySelector(".m-amt");
+      inp.value = inp.value === b.dataset.set ? "" : b.dataset.set;
+      total.value = "";
+      check();
+    });
   });
   check();
 })();

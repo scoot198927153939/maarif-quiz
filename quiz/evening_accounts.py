@@ -16,7 +16,6 @@ from .attendance import _date
 from .excel import HEADER_FILL, HEADER_FONT, _clean
 from .models import (
     EVENING_PERIODS, EveningGroup, EveningMonthFee, EveningPayment, EveningStudent, evening_period_dates, evening_school_year,
-    split_amount,
 )
 from .views import admin_required, xlsx_response
 
@@ -408,8 +407,10 @@ def evening_payment_edit(request, pk):
             p.save()
             messages.success(request, f"تم تعديل الوصل ({old}) ← {p.receipt_no} · {p.amount} أوقية · {p.months_label}.")
             return redirect(f"{reverse('evening_pay', args=[group.id])}?year={year}&student={st.id}")
+    dues = _student_dues(p.student, group)
     for per in periods:
         per["amt"] = shares.get(per["index"], "")
+        per["due"] = dues[per["index"]]
     return render(request, "quiz/evening/payment_edit.html", {
         "p": p, "group": group, "students": students, "periods": periods, "back": back, "tab": "pay",
         **_year_ctx(year),
@@ -476,6 +477,49 @@ def _date_month(year, day):
     return None
 
 
+def _student_dues(st, group):
+    """المطلوب في كل شهر لهذا التلميذ (أكتوبر نصف الرسوم في أقسام الباكالوريا)."""
+    fee = st.fee if st else 0
+    return _month_due(fee, {}, len(EVENING_PERIODS), group.half_first_month)
+
+
+def _suggest_plan(amount, dues, idx, day, paid):
+    """يقترح الأشهر التي يغطيها المبلغ: من شهر التاريخ (أو الشهر السابق إن لم يُدفع والوصل في أول الشهر)،
+    شهراً كاملاً بعد شهر، والباقي إن كان نصف شهر يُعدّ نصفاً. يعيد ({الشهر: full|half}، ما بقي)."""
+    if not dues[idx]:
+        return {idx: "full"}, 0
+    start = idx
+    if amount > dues[idx] and day.day <= 10 and idx > 0 and (idx - 1) not in paid:
+        start = idx - 1
+    plan, left = {}, amount
+    for i in range(start, len(dues)):
+        d = dues[i]
+        if not d:
+            continue
+        if left >= d:
+            plan[i], left = "full", left - d
+        elif left * 2 >= d:
+            plan[i], left = "half", left - d // 2
+            break
+        else:
+            break
+        if not left:
+            break
+    return (plan or {idx: "full"}), left
+
+
+def _plan_shares(amount, plan, dues):
+    """يقسم المبلغ على الأشهر بنسبة المطلوب في كل شهر (نصف شهر = نصف وزنه)."""
+    months = sorted(plan)
+    weights = [(dues[i] or 2) * (1 if plan[i] == "full" else 0.5) for i in months]
+    total = sum(weights)
+    raw = [amount * w / total for w in weights]
+    out = [int(x) for x in raw]
+    for k in sorted(range(len(out)), key=lambda k: raw[k] - out[k], reverse=True)[:amount - sum(out)]:
+        out[k] += 1
+    return dict(zip(months, out))
+
+
 def _check_bulk(group, year, rows, fixed_months=None):
     """يقارن كل وصل بما في الموقع ويقترح الأشهر. لا يغيّر شيئاً."""
     from .evening_update import name_similarity
@@ -524,18 +568,19 @@ def _check_bulk(group, year, rows, fixed_months=None):
         idx = _date_month(year, day)
         if idx is None:
             r["warnings"].append(f"التاريخ {day:%d/%m/%Y} خارج السنة الدراسية {year}-{year + 1}: صحّحه واختر الشهر")
+        dues = _student_dues(st, group)
+        plan = {}
         if fixed_months:
-            months = list(fixed_months)
-        elif idx is None:
-            months = []
-        else:
-            fee = (st.fee if st else 0) or r["amount"]
-            k = max(1, round(r["amount"] / fee)) if fee else 1
-            # وصل لعدة أشهر في أول الشهر يشمل الشهر السابق (مثل 6000 يوم 02/12 = نوفمبر وديسمبر)
-            start = max(0, idx - 1) if k > 1 and day.day <= 10 else idx
-            months = [i for i in range(start, start + k) if i < len(EVENING_PERIODS)]
-            if k > 1:
-                r["warnings"].append(f"المبلغ يساوي {k} أشهر: تحقق من الأشهر المختارة")
+            plan = {i: "full" for i in fixed_months}
+        elif idx is not None:
+            plan, left = _suggest_plan(r["amount"], dues, idx, day, paid.get(st.id, set()) if st else set())
+            n = len(plan)
+            if left:
+                r["warnings"].append(f"المبلغ لا يطابق الأشهر بالضبط (يبقى {left}): تحقق من الأشهر")
+            elif n > 1 or "half" in plan.values():
+                r["warnings"].append("وصل لأكثر من شهر أو لنصف شهر: تحقق من الأشهر المختارة")
+        months = sorted(plan)
+        r["plan"] = plan
         if st:
             already = [EVENING_PERIODS[i] for i in months if i in paid.get(st.id, set())]
             if already:
@@ -572,15 +617,15 @@ def evening_pay_bulk(request, group_id):
         for r in rows:
             if r["recorded"] is not None:
                 continue
-            months = sorted({int(m) for m in request.POST.getlist(f"m_{r['line']}")
-                             if m.isdigit() and int(m) < len(EVENING_PERIODS)})
-            if r["errors"] or not months or request.POST.get(f"skip_{r['line']}"):
+            plan = {i: request.POST.get(f"m_{r['line']}_{i}") for i in range(len(EVENING_PERIODS))}
+            plan = {i: v for i, v in plan.items() if v in ("full", "half")}
+            if r["errors"] or not plan or request.POST.get(f"skip_{r['line']}"):
                 skipped.append(r["receipt"])
                 continue
-            shares = split_amount(r["amount"], len(months))
+            shares = _plan_shares(r["amount"], plan, _student_dues(r["student"], group))
             EveningPayment.objects.create(
                 student=r["student"], year=year, amount=r["amount"], receipt_no=r["receipt"],
-                months=",".join(f"{i}:{a}" for i, a in zip(months, shares)),
+                months=",".join(f"{i}:{a}" for i, a in shares.items()),
                 paid_on=r["day"], recorded_by=request.user)
             done.append(r["receipt"])
         request.session.pop(BULK_KEY, None)
