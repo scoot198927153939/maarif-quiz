@@ -2030,3 +2030,21 @@ class EveningReceiptSearchTests(TestCase):
         self.assertContains(resp, "محمد محمود اعل أوبك")
         self.assertContains(resp, "2025-2026")
         self.assertContains(self.client.get(url, {"q": "9999"}), "لم يُسجَّل")
+
+
+class EveningStudentPurgeTests(TestCase):
+    def test_purge_student_payments_and_account(self):
+        from .models import EveningGroup, EveningPayment, EveningStudent
+        admin = User.objects.create_user("boss", password="x", role=User.ADMIN)
+        g = EveningGroup.objects.create(code="7SNCS")
+        st = EveningStudent.objects.create(group=g, matricule="2080", full_name="مكرر")
+        u = st.ensure_account()
+        EveningPayment.objects.create(student=st, year=2026, amount=6000, receipt_no="3757", months="1,2")
+        self.client.force_login(admin)
+        url = reverse("evening_student_purge", args=[st.id])
+        self.client.post(url, {"confirm": "999"})
+        self.assertTrue(EveningStudent.objects.filter(pk=st.pk).exists())
+        self.client.post(url, {"confirm": "2080"})
+        self.assertFalse(EveningStudent.objects.filter(pk=st.pk).exists())
+        self.assertFalse(EveningPayment.objects.filter(receipt_no="3757").exists())
+        self.assertFalse(User.objects.filter(pk=u.pk).exists())
