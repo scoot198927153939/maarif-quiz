@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}تعديل الوصل {{ p.receipt_no }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>✏️ تعديل الوصل <span dir="ltr">{{ p.receipt_no }}</span> · <span dir="ltr">{{ group.code }}</span> · {{ year_label }}</h1>
+  <div class="actions"><a class="btn" href="{{ back }}">→ رجوع</a></div>
+</div>
+{% include "quiz/evening/_tabs.html" %}
+<div class="card">
+  <form method="post">
+    {% csrf_token %}
+    <div class="inline-form" style="flex-wrap:wrap;gap:.6rem 1rem;align-items:end">
+      <label>التلميذ
+        <select name="student" required style="min-width:16rem">
+          {% for s in students %}<option value="{{ s.id }}" {% if s.id == p.student_id %}selected{% endif %}>{{ s.matricule }} · {{ s.full_name }}{% if s.withdrawn_on %} (منسحب){% endif %}</option>{% endfor %}
+        </select></label>
+      <label>رقم الوصل <input type="text" name="receipt_no" required maxlength="40" dir="ltr" value="{{ p.receipt_no }}" style="width:9rem"></label>
+      <label>تاريخ الدفع <input type="date" name="paid_on" value="{{ p.paid_on|date:'Y-m-d' }}"></label>
+      <label>ملاحظة <input type="text" name="note" maxlength="255" value="{{ p.note }}" style="width:14rem"></label>
+    </div>
+    <h4 style="margin:.9rem 0 .3rem">مبلغ كل شهر <small class="muted">(اترك الشهر فارغاً إن لم يكن الدفع عنه)</small></h4>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px">
+      {% for per in periods %}<label style="border:1px solid #cfd8d5;border-radius:10px;padding:.5rem .6rem;background:#fff">
+        {{ per.name }} <small class="muted" dir="ltr">({{ per.range }})</small>
+        <input type="number" class="m-amt" name="amt_{{ per.index }}" min="0" value="{{ per.amt }}" style="width:100%;box-sizing:border-box;margin-top:.3rem"></label>{% endfor %}
+    </div>
+    <p>المبلغ الكلي: <b id="total">{{ p.amount }}</b> أوقية <small class="muted">(مجموع الأشهر)</small></p>
+    <button class="btn primary">💾 حفظ التعديل</button>
+  </form>
+</div>
+<script>
+document.querySelectorAll(".m-amt").forEach(function (i) {
+  i.addEventListener("input", function () {
+    var t = 0; document.querySelectorAll(".m-amt").forEach(function (x) { t += parseInt(x.value || 0, 10) || 0; });
+    document.getElementById("total").textContent = t;
+  });
+});
+</script>
+{% endblock %}

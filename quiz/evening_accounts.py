@@ -354,6 +354,59 @@ def _pay_ctx(group, year, students, student, data, saved=None):
 
 
 @admin_required
+def evening_payment_edit(request, pk):
+    """تعديل دفعة مسجّلة: التلميذ، التاريخ، رقم الوصل، الأشهر ومبلغ كل شهر، الملاحظة."""
+    p = get_object_or_404(EveningPayment.objects.select_related("student__group"), pk=pk)
+    group = p.student.group
+    year = p.year
+    periods = _periods(year)
+    students = list(group.students.filter(Q(is_active=True) | Q(withdrawn_on__isnull=False) | Q(pk=p.student_id)))
+    back = f"{reverse('evening_pay', args=[group.id])}?year={year}&student={p.student_id}"
+    shares = p.shares
+    if request.method == "POST":
+        errors = []
+        st = next((s for s in students if str(s.id) == request.POST.get("student")), None)
+        receipt = _clean(request.POST.get("receipt_no"))[:40]
+        per_month = {}
+        for i in range(len(EVENING_PERIODS)):
+            raw = _clean(request.POST.get(f"amt_{i}")).replace(" ", "")
+            if raw:
+                if not raw.isdigit():
+                    errors.append(f"مبلغ شهر {EVENING_PERIODS[i]} يجب أن يكون رقماً.")
+                elif int(raw) > 0:
+                    per_month[i] = int(raw)
+        if st is None:
+            errors.append("اختر التلميذ.")
+        if not receipt:
+            errors.append("اكتب رقم الوصل.")
+        elif EveningPayment.objects.filter(receipt_no__iexact=receipt, year=year).exclude(pk=p.pk).exists():
+            errors.append(f"رقم الوصل {receipt} مسجّل لدفعة أخرى.")
+        if not per_month:
+            errors.append("اكتب مبلغ شهر واحد على الأقل.")
+        if errors:
+            for e in errors:
+                messages.error(request, e)
+            shares = per_month or shares
+        else:
+            old = f"{p.receipt_no} · {p.amount} · {p.months_label}"
+            p.student = st
+            p.receipt_no = receipt
+            p.amount = sum(per_month.values())
+            p.months = ",".join(f"{i}:{a}" for i, a in sorted(per_month.items()))
+            p.paid_on = _date(request.POST.get("paid_on"))
+            p.note = _clean(request.POST.get("note"))[:255]
+            p.save()
+            messages.success(request, f"تم تعديل الوصل ({old}) ← {p.receipt_no} · {p.amount} أوقية · {p.months_label}.")
+            return redirect(f"{reverse('evening_pay', args=[group.id])}?year={year}&student={st.id}")
+    for per in periods:
+        per["amt"] = shares.get(per["index"], "")
+    return render(request, "quiz/evening/payment_edit.html", {
+        "p": p, "group": group, "students": students, "periods": periods, "back": back, "tab": "pay",
+        **_year_ctx(year),
+    })
+
+
+@admin_required
 @require_POST
 def evening_payment_delete(request, pk):
     p = get_object_or_404(EveningPayment.objects.select_related("student"), pk=pk)

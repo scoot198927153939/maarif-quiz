@@ -11,6 +11,7 @@
       <td>{{ p.note }}</td>
       <td class="no-print" style="white-space:nowrap">
         <a class="btn small" href="{% url 'evening_receipt' p.id %}" target="_blank">🖨️ الوصل</a>
+        <a class="btn small" href="{% url 'evening_payment_edit' p.id %}">✏️ تعديل</a>
         <form method="post" action="{% url 'evening_payment_delete' p.id %}" style="display:inline" onsubmit="return confirm('حذف الوصل {{ p.receipt_no }}؟')">
           {% csrf_token %}<button class="btn small danger">حذف</button></form>
       </td>
