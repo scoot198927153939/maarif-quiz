@@ -68,7 +68,12 @@ def _phone(raw, warnings, label):
         warnings.append(f"{label} غير مفهوم ({t}) فلم يُغيَّر")
         return None
     digits = "".join(ch for ch in t if ch.isdigit())
-    if len(digits) != 8:
+    if digits.startswith("00"):  # رقم دولي مكتوب بـ 00
+        digits = digits[2:]
+    if digits.startswith("222") and len(digits) == 11:
+        digits = digits[3:]
+    # 8 أرقام = رقم موريتاني؛ من 10 إلى 15 رقماً = رقم دولي (الصين، إسبانيا، فرنسا ...)
+    if len(digits) != 8 and not 10 <= len(digits) <= 15:
         warnings.append(f"{label} فيه {len(digits)} أرقام ({digits})")
     return digits
 

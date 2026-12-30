@@ -167,6 +167,8 @@ class User(AbstractUser):
     def wa_link(self):
         """رابط يفتح محادثة واتساب مع الرقم مباشرة."""
         digits = "".join(ch for ch in self.wa_number if ch.isdigit())
+        if digits.startswith("00"):  # رقم دولي مكتوب بـ 00
+            digits = digits[2:]
         if not digits:
             return ""
         if len(digits) == 8:  # رقم موريتاني بدون رمز الدولة
