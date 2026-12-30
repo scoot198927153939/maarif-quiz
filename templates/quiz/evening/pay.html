@@ -36,7 +36,7 @@
       <label>التلميذ
         <select name="student" required onchange="location.href='?year={{ year }}&student='+this.value" style="min-width:16rem">
           <option value="">— اختر التلميذ —</option>
-          {% for s in students %}<option value="{{ s.id }}" {% if student and s.id == student.id %}selected{% endif %}>{{ s.matricule }} · {{ s.full_name }}{% if s.withdrawn_on %} (منسحب){% endif %}</option>{% endfor %}
+          {% for s in students %}<option value="{{ s.id }}" {% if student and s.id == student.id %}selected{% endif %}>{{ s.matricule }} · {{ s.full_name }}{% if s.free_by %} (مجاني){% endif %}{% if s.withdrawn_on %} (منسحب){% endif %}</option>{% endfor %}
         </select>
       </label>
       <label>المبلغ المدفوع (أوقية) <small class="muted">اختياري إن كتبت مبلغ كل شهر</small><input type="number" name="amount" id="amount" min="1" value="{{ form.amount|default:'' }}" style="width:9rem"></label>
@@ -71,6 +71,14 @@
       <input type="number" name="student_fee" min="0" value="{{ student.monthly_fee|default_if_none:'' }}" placeholder="{{ group.monthly_fee }}" style="width:8rem"></label>
     <button class="btn small" name="set_fee" value="1">حفظ</button>
     <small class="muted">{% if student.monthly_fee is not None %}رسوم خاصة بهذا التلميذ.{% else %}فارغ = رسوم القسم ({{ group.monthly_fee }}).{% endif %}</small>
+  </form>
+  <form method="post" class="card inline-form" style="flex-wrap:wrap;gap:.6rem;align-items:end;background:{% if student.free_by %}#e3f4e9{% else %}#fafcfb{% endif %}">
+    {% csrf_token %}<input type="hidden" name="year" value="{{ year }}"><input type="hidden" name="student" value="{{ student.id }}">
+    <label>🎓 المجانية
+      <select name="free_by">{% for v, l in free_choices %}<option value="{{ v }}" {% if student.free_by == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+    <label>ملاحظة (مثلاً اسم الأستاذ) <input type="text" name="free_note" maxlength="255" value="{{ student.free_note }}" style="width:14rem"></label>
+    <button class="btn small" name="set_free" value="1">حفظ</button>
+    <small class="muted d-block">التلميذ المجاني يبقى في الغياب والمحاسبة، لكن لا يُطلب منه شيء ولا يظهر مع المتأخرين في الدفع.</small>
   </form>
   {% if student.withdrawn_on %}
   <div class="card" style="background:#fdecea">

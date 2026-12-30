@@ -85,6 +85,8 @@ def _account_rows(group, year):
         cells = by_student.get(st.id, [0] * len(periods))
         over = overrides.get(st.id, {})
         month_due = _month_due(fee, over, len(periods), group.half_first_month)
+        if st.free_by:  # مجاني: لا يُطلب منه شيء
+            month_due, over = [0] * len(periods), {}
         due = [i for i in _due_periods(st, periods, today) if month_due[i]]
         unpaid = [i for i in due if cells[i] < month_due[i]]
         expected = sum(month_due[i] for i in due)
@@ -166,7 +168,7 @@ def _account_workbook(group, year, periods, rows, col_totals):
              "late": PatternFill("solid", fgColor="FDE2DF"), "off": PatternFill("solid", fgColor="E0E0E0")}
     for n, r in enumerate(rows, start=1):
         st = r["student"]
-        name = st.full_name
+        name = st.full_name + (f" ({st.get_free_by_display()})" if st.free_by else "")
         if st.withdrawn_on:
             name += f" (منسحب {st.withdrawn_on:%d/%m/%Y}" + (f"، أُرجع {st.refund_amount}" if st.refund_amount else "") + ")"
         line = [n, st.matricule, name, st.guardian_phone, st.whatsapp]
@@ -221,6 +223,14 @@ def evening_pay(request, group_id):
     here = f"{reverse('evening_pay', args=[group.id])}?year={year}"
     if request.method == "POST":
         st = EveningStudent.objects.filter(group=group, pk=request.POST.get("student") or 0).first()
+        if "set_free" in request.POST and st:
+            choice = request.POST.get("free_by", "")
+            st.free_by = choice if choice in dict(EveningStudent.FREE_CHOICES) else ""
+            st.free_note = _clean(request.POST.get("free_note"))[:255] if st.free_by else ""
+            st.save(update_fields=["free_by", "free_note"])
+            messages.success(request, f"{st.full_name}: {st.get_free_by_display()}"
+                                      + (". لا يُطلب منه شيء في المحاسبة ولا يظهر مع المتأخرين." if st.free_by else "."))
+            return redirect(f"{here}&student={st.id}")
         if "withdraw" in request.POST and st:
             raw = "".join(ch for ch in _clean(request.POST.get("refund_amount")) if ch.isdigit())
             refunded = request.POST.get("refunded") == "1"
@@ -346,7 +356,7 @@ def _pay_ctx(group, year, students, student, data, saved=None):
         per["amt"] = _clean(data.get(f"amt_{per['index']}")) if data else ""
         per["checked"] = str(per["index"]) in picked or bool(per["amt"])
     return {
-        "group": group, "groups": EveningGroup.objects.all(), "tab": "pay", "students": students,
+        "group": group, "groups": EveningGroup.objects.all(), "tab": "pay", "students": students, "free_choices": EveningStudent.FREE_CHOICES,
         "student": student, "periods": periods, "history": history, "recent": recent,
         "form": data or {}, "months_open": bool(student and any(p.get("special") for p in periods)), "today": timezone.localdate(), "saved": saved,
         "history_total": sum(p.amount for p in history), **_year_ctx(year),

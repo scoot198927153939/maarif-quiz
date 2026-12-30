@@ -803,6 +803,10 @@ class EveningStudent(models.Model):
     monthly_fee = models.PositiveIntegerField("الرسوم الشهرية", null=True, blank=True,
                                               help_text="خاصة بهذا التلميذ. فارغ = رسوم القسم.")
     # الانسحاب: لا يظهر في الغياب، ويبقى في المحاسبة بدفعاته وما أُرجع له
+    FREE_CHOICES = [("", "يدفع"), ("school", "مجاني من طرف المدرسة"), ("teacher", "مجاني من طرف الأستاذ")]
+    free_by = models.CharField("مجاني", max_length=10, blank=True, default="", choices=FREE_CHOICES,
+                               help_text="التلميذ المجاني لا يُطلب منه شيء ولا يُعدّ متأخراً في الدفع.")
+    free_note = models.CharField("ملاحظة المجانية", max_length=255, blank=True)
     withdrawn_on = models.DateField("تاريخ الانسحاب", null=True, blank=True)
     refund_amount = models.PositiveIntegerField("المبلغ المُرجَع", default=0)
     refund_note = models.CharField("ملاحظة الانسحاب", max_length=255, blank=True)
@@ -826,6 +830,8 @@ class EveningStudent(models.Model):
     @property
     def fee(self):
         """الرسوم الشهرية المطلوبة منه: رسومه الخاصة إن حُدّدت، وإلا رسوم قسمه."""
+        if self.free_by:
+            return 0
         return self.monthly_fee if self.monthly_fee is not None else self.group.monthly_fee
 
     def ensure_account(self):

@@ -1981,3 +1981,24 @@ class EveningPaymentEditTests(TestCase):
         p.refresh_from_db()
         self.assertEqual((p.student_id, p.amount, p.shares, str(p.paid_on), p.note),
                          (b.id, 6000, {1: 3000, 2: 3000}, "2026-11-26", "شهران"))
+
+
+class EveningFreeStudentTests(TestCase):
+    def test_free_student_owes_nothing(self):
+        import datetime
+        from .evening_accounts import _account_rows
+        from .models import EveningGroup, EveningStudent
+        admin = User.objects.create_user("boss", password="x", role=User.ADMIN)
+        g = EveningGroup.objects.create(code="4ASCS", monthly_fee=3000)
+        st = EveningStudent.objects.create(group=g, matricule="2000", full_name="زيدان",
+                                           registered_on=datetime.date(2026, 10, 1))
+        self.client.force_login(admin)
+        url = reverse("evening_pay", args=[g.id]) + "?year=2026"
+        self.client.post(url, {"year": "2026", "student": st.id, "set_free": "1", "free_by": "teacher",
+                               "free_note": "الأستاذ فاضل"})
+        st.refresh_from_db()
+        self.assertEqual(st.free_by, "teacher")
+        _p, rows, _t = _account_rows(g, 2026)
+        self.assertEqual((rows[0]["unpaid"], rows[0]["expected"]), ([], 0))
+        self.assertContains(self.client.get(reverse("evening_account", args=[g.id]) + "?year=2026"), "مجاني من طرف الأستاذ")
+        self.assertNotContains(self.client.get(reverse("evening_late", args=[g.id]) + "?year=2026"), "زيدان")
