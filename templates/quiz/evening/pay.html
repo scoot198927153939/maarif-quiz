@@ -27,6 +27,10 @@
     <a class="btn" href="{% url 'evening_account' group.id %}?year={{ year }}">💰 صفحة العرض</a></div>
 </div>
 {% include "quiz/evening/_tabs.html" %}
+<form method="get" action="{% url 'evening_receipt_search' %}" class="inline-form no-print" style="margin:.4rem 0">
+  <input type="search" name="q" placeholder="🔎 رقم وصل أو اسم أو رقم قيد" style="width:16rem">
+  <button class="btn small">بحث في كل الوصولات</button>
+</form>
 {% with url_name="evening_pay" %}{% include "quiz/evening/_money_head.html" %}{% endwith %}
 
 {% if saved %}<div class="card no-print" style="background:#e3f4e9">✅ تم الحفظ. <a class="btn small primary" href="{% url 'evening_receipt' saved %}" target="_blank">🖨️ طباعة الوصل</a></div>{% endif %}
