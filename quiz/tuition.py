@@ -17,6 +17,7 @@ from openpyxl.styles import Alignment, Font
 
 from .attendance import _date
 from .evening import _parse_date
+from .forms import StudentDetailsForm
 from .excel import HEADER_FILL, HEADER_FONT, _clean
 from .models import (
     STUDENT_ORDER, Classe, Section, TuitionAccount, TuitionFee, TuitionPayment, User, tuition_school_year,
@@ -238,7 +239,15 @@ def tuition_student(request, student_id):
     year = _year(request)
     here = f"{reverse('tuition_student', args=[student.id])}?year={year}"
     account = TuitionAccount.objects.filter(student=student, year=year).first()
-    if request.method == "POST":
+    details_form = None
+    if request.method == "POST" and request.POST.get("action") == "details":
+        details_form = StudentDetailsForm(request.POST, instance=student)
+        if details_form.is_valid():
+            details_form.save()
+            messages.success(request, f"تم حفظ بيانات {student.full_name}.")
+            return redirect(here)
+        messages.error(request, "لم تُحفظ البيانات، صحّح الخانات المعلّمة.")
+    elif request.method == "POST":
         action = request.POST.get("action")
         if action == "discount":
             raw = _digits(request.POST.get("discount")) or "0"
@@ -297,13 +306,16 @@ def tuition_student(request, student_id):
             messages.success(request, f"أُلغي انسحاب {student.full_name}، وعاد حسابه"
                              + (" وحساب وكيله." if g else "."))
         return redirect(here)
+    if details_form is None:
+        details_form = StudentDetailsForm(instance=student)
     payments = list(student.tuition_payments.filter(year=year).select_related("recorded_by"))
     summary = _rows(year, students=[student])[0]
     siblings = []
     if student.guardian_id:
         siblings = list(student.guardian.students.exclude(pk=student.pk).select_related("section"))
     return render(request, "quiz/tuition/student.html", {
-        "student": student, "s": summary, "payments": payments, "siblings": siblings,
+        "student": student, "s": summary, "payments": payments, "siblings": siblings, "details_form": details_form,
+        "edit_open": request.GET.get("edit") == "1" or details_form.is_bound,
         "today": timezone.localdate(), **_year_ctx(year),
     })
 
