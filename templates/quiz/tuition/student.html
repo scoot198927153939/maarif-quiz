@@ -30,6 +30,8 @@
     {% if s.status == "withdrawn" %}<div style="background:#ececec">أُرجع له<b>{{ s.refund }}</b></div>{% endif %}
   </div>
   {% if not s.fee %}<p class="warn-text">لم تُحدَّد رسوم مستواه. حدّدها في صفحة الحسابات.</p>{% endif %}
+  {% if student.name_latin or student.nni or student.rim or student.birth_date or student.birth_place %}<p style="margin-bottom:0">
+    {% if student.name_latin %}<span dir="ltr">{{ student.name_latin }}</span> · {% endif %}{% if student.nni %}NNI: <span dir="ltr">{{ student.nni }}</span> · {% endif %}{% if student.rim %}RIM: <span dir="ltr">{{ student.rim }}</span> · {% endif %}{% if student.birth_date %}مولود في <span dir="ltr">{{ student.birth_date|date:"d/m/Y" }}</span>{% endif %}{% if student.birth_place %} في {{ student.birth_place }}{% endif %}</p>{% endif %}
   {% if student.wa_link %}<p style="margin-bottom:0">الواتساب: <a href="{{ student.wa_link }}" target="_blank" dir="ltr">{{ student.wa_number }}</a></p>{% endif %}
   {% if siblings %}<p style="margin-bottom:0">إخوته عند نفس الوكيل: {% for b in siblings %}<a href="{% url 'tuition_student' b.id %}?year={{ year }}">{{ b.full_name }} ({{ b.section.code|default:"" }}){% if not b.is_active %} · منسحب{% endif %}</a>{% if not forloop.last %}، {% endif %}{% endfor %}</p>{% endif %}
 </div>
@@ -75,7 +77,7 @@
 <div class="card">
   <h3 style="margin-top:0">🚪 الانسحاب</h3>
   {% if s.status == "withdrawn" %}
-    <p>انسحب بتاريخ <b dir="ltr">{{ s.account.withdrawn_on|date:"d/m/Y" }}</b>{% if s.refund %}، وأُرجع له <b>{{ s.refund }}</b> أوقية{% else %}، بدون إرجاع مبلغ{% endif %}.{% if s.account.refund_note %} ({{ s.account.refund_note }}){% endif %}</p>
+    <p>انسحب بتاريخ <b dir="ltr">{{ s.account.withdrawn_on|date:"d/m/Y" }}</b>{% if s.account.refund_all %}، وأُرجع له كل ما دفع (<b>{{ s.refund }}</b> أوقية){% elif s.refund %}، وأُرجع له <b>{{ s.refund }}</b> أوقية{% else %}، بدون إرجاع مبلغ{% endif %}.{% if s.account.refund_note %} ({{ s.account.refund_note }}){% endif %}</p>
     <p class="muted">لا يظهر في الغياب ولا في الامتحانات، وحسابه موقوف. حساب وكيله يتوقف إن لم يبق له تلميذ مسجّل.</p>
     <form method="post" onsubmit="return confirm('إلغاء الانسحاب وإرجاع التلميذ إلى قسمه؟')">{% csrf_token %}<input type="hidden" name="year" value="{{ year }}">
       <button class="btn" name="action" value="unwithdraw">↩️ إلغاء الانسحاب</button></form>

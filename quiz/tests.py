@@ -2144,3 +2144,52 @@ class TuitionTests(TestCase):
         self.assertEqual(resp.context["rows"][0]["refund"], 73000)
         self.assertEqual(self.client.get(reverse("tuition_home") + "?year=2026&show=late&excel=1").status_code, 200)
         self.assertContains(self.client.get(reverse("tuition_search") + "?q=3410"), "3410")
+
+
+class TuitionStudentsImportTests(TestCase):
+    TEXT = ("MATR\tPOUR\tالاسم\tالقسم\tTEL1\tTEL2W\tRetiré\tStudent Name\tNNI\tRIM\tBirth Place\tBirth Date\t\n"
+            "1001\t\tزيدان محمد العربي مولاي الزين\t3AS2\t36343740\t22343740\t\tN/A\tNNI8135803512\tRIM2047902\t\t31/12/2012\t\n"
+            "1004\t50%\tعيشة محمد محمود محمدو\t7SN1\t46452118\t22452118\t1\t\t\t\t\t\t\n"
+            "1007\t10%\tالشيباني آدم البشير\t7MA1\t22094408\t49269419\t\tCheibany Adema El Bechir\t3587826592\tRIM0754695\tArafat\t2009-12-22\t\n"
+            "1102\t\tسلمى زين\t5SN1\t49899899\t8,61599E+12\t\t\t\t\t\t\t\n"
+            "1116\t10%\tامنة النهاه تاج الدين\t2AS1\t36657755\t36657755\t\tAminetou Nahah Tajidine\t9259241895\tRIM0802203\t26/09/2013\t\t\n"
+            "1283\t\tمريم محمد سالم الصوفي\t7SN3\t26320109\t22310109\t1\t\t\t\t\t\t\n"
+            "1348\t\tمريم محمد سالم الصوفي\t7SN3\t22310109\t26320109\t1\t\t\t\t\t\t\n")
+
+    def setUp(self):
+        from .models import Section
+        self.admin = User.objects.create_user("boss", password="x", role=User.ADMIN)
+        self.old = User.objects.create_user("1001", password="x", role=User.STUDENT, matricule="1001",
+                                            full_name="زيدان محمد العربي", section=Section.objects.get(code="3AS1"),
+                                            guardian_phone2="11111111")
+        self.client.force_login(self.admin)
+
+    def test_preview_and_apply(self):
+        import datetime
+        from .models import TuitionAccount, TuitionPayment
+        url = reverse("tuition_students_import") + "?year=2026"
+        self.client.post(url, {"text": self.TEXT, "year": "2026"})
+        resp = self.client.get(url)
+        self.assertContains(resp, "TEL2W غير مفهوم")
+        self.assertContains(resp, "نفس الاسم برقم القيد 1348")
+        self.assertContains(resp, "القسم: 3AS1 ← 3AS2")
+        self.client.post(url, {"step": "apply", "year": "2026"})
+        self.old.refresh_from_db()
+        self.assertEqual((self.old.section.code, self.old.guardian_phone2, self.old.rim, self.old.birth_date),
+                         ("3AS2", "22343740", "RIM2047902", datetime.date(2012, 12, 31)))
+        self.assertEqual(self.old.name_latin, "")
+        u = User.objects.get(matricule="1004")
+        self.assertFalse(u.is_active)
+        acc = TuitionAccount.objects.get(student=u, year=2026)
+        self.assertTrue(acc.withdrawn_on and acc.refund_all)
+        self.assertEqual(acc.discount, 50)
+        a = User.objects.get(matricule="1116")
+        self.assertEqual((a.birth_date, a.birth_place), (datetime.date(2013, 9, 26), ""))
+        self.assertEqual(User.objects.get(matricule="1102").guardian_phone2, "")
+        self.assertEqual(TuitionAccount.objects.get(student__matricule="1007").discount, 10)
+        # receipts added later are refunded in full for a withdrawn student
+        TuitionPayment.objects.create(student=u, year=2026, receipt_no="1", amount=12250)
+        resp = self.client.get(reverse("tuition_home") + "?year=2026&show=withdrawn")
+        row = [r for r in resp.context["rows"] if r["student"].matricule == "1004"][0]
+        self.assertEqual(row["refund"], 12250)
+        self.assertContains(self.client.get(reverse("tuition_student", args=[u.id]) + "?year=2026"), "كل ما دفع")
