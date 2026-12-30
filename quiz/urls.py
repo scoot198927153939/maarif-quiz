@@ -66,6 +66,7 @@ urlpatterns = [
     path("evening/<int:group_id>/pay/", evening_accounts.evening_pay, name="evening_pay"),
     path("evening/<int:group_id>/pay/bulk/", evening_accounts.evening_pay_bulk, name="evening_pay_bulk"),
     path("evening/<int:group_id>/late/", evening_accounts.evening_late, name="evening_late"),
+    path("evening/receipts/search/", evening_accounts.evening_receipt_search, name="evening_receipt_search"),
     path("evening/payment/<int:pk>/edit/", evening_accounts.evening_payment_edit, name="evening_payment_edit"),
     path("evening/payment/<int:pk>/delete/", evening_accounts.evening_payment_delete, name="evening_payment_delete"),
     path("evening/payment/<int:pk>/receipt/", evening_accounts.evening_receipt, name="evening_receipt"),

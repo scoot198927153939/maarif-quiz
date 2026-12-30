@@ -2015,3 +2015,18 @@ class EveningFreeStudentTests(TestCase):
         self.assertEqual((rows[0]["unpaid"], rows[0]["expected"]), ([], 0))
         self.assertContains(self.client.get(reverse("evening_account", args=[g.id]) + "?year=2026"), "مجاني من طرف الأستاذ")
         self.assertNotContains(self.client.get(reverse("evening_late", args=[g.id]) + "?year=2026"), "زيدان")
+
+
+class EveningReceiptSearchTests(TestCase):
+    def test_search_all_groups(self):
+        from .models import EveningGroup, EveningPayment, EveningStudent
+        admin = User.objects.create_user("boss", password="x", role=User.ADMIN)
+        g = EveningGroup.objects.create(code="7SNCS")
+        st = EveningStudent.objects.create(group=g, matricule="2080", full_name="محمد محمود اعل أوبك")
+        EveningPayment.objects.create(student=st, year=2025, amount=6000, receipt_no="3757", months="1,2")
+        self.client.force_login(admin)
+        url = reverse("evening_receipt_search")
+        resp = self.client.get(url, {"q": "3757"})
+        self.assertContains(resp, "محمد محمود اعل أوبك")
+        self.assertContains(resp, "2025-2026")
+        self.assertContains(self.client.get(url, {"q": "9999"}), "لم يُسجَّل")

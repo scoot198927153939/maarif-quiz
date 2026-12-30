@@ -613,14 +613,18 @@ def evening_pay_bulk(request, group_id):
             if raw:
                 r["date"] = raw
         rows, _nl = _check_bulk(group, year, rows, saved.get("months"))
-        done, skipped = [], []
+        done, skipped, before = [], [], []
         for r in rows:
             if r["recorded"] is not None:
+                rec = r["recorded"]
+                before.append(f"{r['receipt']} ({rec.student.full_name} · {rec.student.group.code})")
                 continue
             plan = {i: request.POST.get(f"m_{r['line']}_{i}") for i in range(len(EVENING_PERIODS))}
             plan = {i: v for i, v in plan.items() if v in ("full", "half")}
-            if r["errors"] or not plan or request.POST.get(f"skip_{r['line']}"):
-                skipped.append(r["receipt"])
+            reason = ("، ".join(r["errors"]) if r["errors"] else "تركته" if request.POST.get(f"skip_{r['line']}")
+                      else "لم يُختر له شهر" if not plan else "")
+            if reason:
+                skipped.append(f"{r['receipt']} ({reason})")
                 continue
             shares = _plan_shares(r["amount"], plan, _student_dues(r["student"], group))
             EveningPayment.objects.create(
@@ -631,7 +635,9 @@ def evening_pay_bulk(request, group_id):
         request.session.pop(BULK_KEY, None)
         messages.success(request, f"تم تسجيل {len(done)} وصل" + (f": {'، '.join(done)}." if done else "."))
         if skipped:
-            messages.warning(request, "لم تُسجَّل (خطأ أو بدون شهر أو تركتها): " + "، ".join(skipped))
+            messages.warning(request, "لم تُسجَّل: " + "؛ ".join(skipped))
+        if before:
+            messages.info(request, "كانت مسجّلة من قبل فلم تتغيّر: " + "؛ ".join(before))
         return redirect(f"{reverse('evening_pay', args=[group.id])}?year={year}")
     if request.method == "POST":
         months = sorted({int(m) for m in request.POST.getlist("months")
@@ -659,3 +665,17 @@ def evening_pay_bulk(request, group_id):
                    total_list=sum(r["amount"] for r in rows),
                    total_site=sum(p.amount for p in EveningPayment.objects.filter(student__group=group, year=year)))
     return render(request, "quiz/evening/pay_bulk.html", ctx)
+
+
+# ---------------------------------------------------------------- البحث عن وصل
+
+@admin_required
+def evening_receipt_search(request):
+    """البحث برقم الوصل أو اسم التلميذ أو رقم قيده في كل الأقسام وكل السنوات."""
+    q = _clean(request.GET.get("q"))
+    results = []
+    if q:
+        results = list(EveningPayment.objects.filter(
+            Q(receipt_no__iexact=q) | Q(student__matricule=q) | Q(student__full_name__icontains=q))
+            .select_related("student__group").order_by("-year", "-paid_on", "-id")[:200])
+    return render(request, "quiz/evening/receipt_search.html", {"q": q, "results": results})
