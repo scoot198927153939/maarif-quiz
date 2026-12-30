@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}البحث عن وصل{% endblock %}
+{% block content %}
+<div class="page-head"><h1>🔎 البحث في وصولات الحصص الصباحية</h1></div>
+{% with tab="search" year=None %}{% include "quiz/tuition/_nav.html" %}{% endwith %}
+<form method="get" class="inline-form card"><input type="search" name="q" value="{{ q }}" placeholder="رقم وصل أو اسم أو رقم قيد" style="width:18rem" autofocus><button class="btn primary">بحث</button></form>
+{% if q %}
+<div class="table-wrap"><table class="table">
+  <thead><tr><th>السنة</th><th>التاريخ</th><th>رقم الوصل</th><th>المبلغ</th><th>رقم القيد</th><th>التلميذ</th><th>القسم</th><th></th></tr></thead>
+  <tbody>
+  {% for p in results %}
+    <tr><td dir="ltr">{{ p.year }}-{{ p.year|add:1 }}</td><td dir="ltr">{{ p.paid_on|date:"d/m/Y" }}</td><td dir="ltr"><b>{{ p.receipt_no }}</b></td><td>{{ p.amount }}</td>
+      <td>{{ p.student.matricule }}</td><td>{{ p.student.full_name }}</td><td dir="ltr">{{ p.student.section.code|default:"" }}</td>
+      <td><a class="btn small" href="{% url 'tuition_student' p.student_id %}?year={{ p.year }}">الحساب</a></td></tr>
+  {% empty %}<tr><td colspan="8" class="muted">لا نتيجة.</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endif %}
+{% endblock %}

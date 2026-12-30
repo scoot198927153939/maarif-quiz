@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}حساب {{ student.full_name }}{% endblock %}
+{% block head %}<style>
+  .pay-grid{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:end}
+  .pay-grid label{display:flex;flex-direction:column;gap:.2rem}
+  .sum-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:.5rem}
+  .sum-grid div{background:#f3f8f6;border-radius:10px;padding:.5rem .7rem}
+  .sum-grid b{display:block;font-size:1.2rem}
+</style>{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>🧾 حساب {{ student.full_name }} · {{ student.matricule }} · <span dir="ltr">{{ student.section.code|default:"" }}</span></h1>
+  <div class="actions"><a class="btn" href="?year={{ prev_year }}">→ <span dir="ltr">{{ prev_year }}-{{ year }}</span></a>
+    <b dir="ltr">{{ year_label }}</b>
+    <a class="btn" href="?year={{ next_year }}"><span dir="ltr">{{ next_year }}-{{ next_year|add:1 }}</span> ←</a></div>
+</div>
+{% with tab="" %}{% include "quiz/tuition/_nav.html" %}{% endwith %}
+
+<div class="card">
+  <p style="margin-top:0"><b>الحالة: {{ s.status_label }}</b>{% if not student.is_active and s.status != "withdrawn" %} · <span class="warn-text">الحساب موقوف (منسحب في لائحة التلاميذ)</span>{% endif %}</p>
+  <div class="sum-grid">
+    <div>الرسوم السنوية<b>{{ s.fee }}</b></div>
+    <div>الخصم<b>{{ s.discount }}%</b></div>
+    <div>المطلوب بعد الخصم<b>{{ s.due }}</b></div>
+    <div>النصف الأول (عند التسجيل)<b>{{ s.half }}</b></div>
+    <div>المدفوع<b>{{ s.paid }}</b></div>
+    <div>المتبقي<b>{{ s.remaining }}</b></div>
+    {% if s.late_amount %}<div style="background:#fdecea">المطلوب الآن<b>{{ s.late_amount }}</b></div>{% endif %}
+    {% if s.extra %}<div style="background:#fff8e8">زيادة على المطلوب<b>{{ s.extra }}</b></div>{% endif %}
+    {% if s.status == "withdrawn" %}<div style="background:#ececec">أُرجع له<b>{{ s.refund }}</b></div>{% endif %}
+  </div>
+  {% if not s.fee %}<p class="warn-text">لم تُحدَّد رسوم مستواه. حدّدها في صفحة الحسابات.</p>{% endif %}
+  {% if student.wa_link %}<p style="margin-bottom:0">الواتساب: <a href="{{ student.wa_link }}" target="_blank" dir="ltr">{{ student.wa_number }}</a></p>{% endif %}
+  {% if siblings %}<p style="margin-bottom:0">إخوته عند نفس الوكيل: {% for b in siblings %}<a href="{% url 'tuition_student' b.id %}?year={{ year }}">{{ b.full_name }} ({{ b.section.code|default:"" }}){% if not b.is_active %} · منسحب{% endif %}</a>{% if not forloop.last %}، {% endif %}{% endfor %}</p>{% endif %}
+</div>
+
+<div class="card">
+  <h3 style="margin-top:0">💵 تسجيل دفعة</h3>
+  <form method="post" class="pay-grid">
+    {% csrf_token %}<input type="hidden" name="year" value="{{ year }}"><input type="hidden" name="action" value="pay">
+    <label>المبلغ (أوقية)<input type="number" name="amount" min="1" required style="width:9rem" value="{% if s.late_amount %}{{ s.late_amount }}{% endif %}"></label>
+    <label>رقم الوصل<input type="text" name="receipt_no" required maxlength="40" dir="ltr" style="width:9rem"></label>
+    <label>تاريخ الدفع<input type="date" name="paid_on" value="{{ today|date:'Y-m-d' }}"></label>
+    <label>ملاحظة (اختياري)<input type="text" name="note" maxlength="255" style="width:14rem"></label>
+    <button class="btn primary">💾 حفظ الدفعة</button>
+  </form>
+</div>
+
+<div class="card">
+  <h3 style="margin-top:0">الوصولات · المجموع {{ s.paid }} أوقية</h3>
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>التاريخ</th><th>رقم الوصل</th><th>المبلغ</th><th>ملاحظة</th><th></th></tr></thead>
+    <tbody>
+    {% for p in payments %}
+      <tr><td dir="ltr">{{ p.paid_on|date:"d/m/Y" }}</td><td dir="ltr"><b>{{ p.receipt_no }}</b></td><td>{{ p.amount }}</td><td>{{ p.note }}</td>
+        <td style="white-space:nowrap"><a class="btn small" href="{% url 'tuition_payment_edit' p.id %}">✏️ تعديل</a>
+          <form method="post" action="{% url 'tuition_payment_delete' p.id %}" style="display:inline" onsubmit="return confirm('حذف الوصل {{ p.receipt_no }}؟')">{% csrf_token %}<button class="btn small">🗑️</button></form></td></tr>
+    {% empty %}<tr><td colspan="5" class="muted">لا وصولات في هذه السنة.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</div>
+
+<div class="card">
+  <h3 style="margin-top:0">٪ الخصم</h3>
+  <form method="post" class="pay-grid">
+    {% csrf_token %}<input type="hidden" name="year" value="{{ year }}"><input type="hidden" name="action" value="discount">
+    <label>نسبة الخصم %<input type="number" name="discount" min="0" max="100" value="{{ s.discount }}" style="width:6rem"></label>
+    <label>السبب (اختياري)<input type="text" name="discount_note" maxlength="255" value="{{ s.account.discount_note|default:'' }}" style="width:16rem"></label>
+    <button class="btn">حفظ الخصم</button>
+  </form>
+  <small class="muted">100% = معفى، لا يُطلب منه شيء.</small>
+</div>
+
+<div class="card">
+  <h3 style="margin-top:0">🚪 الانسحاب</h3>
+  {% if s.status == "withdrawn" %}
+    <p>انسحب بتاريخ <b dir="ltr">{{ s.account.withdrawn_on|date:"d/m/Y" }}</b>{% if s.refund %}، وأُرجع له <b>{{ s.refund }}</b> أوقية{% else %}، بدون إرجاع مبلغ{% endif %}.{% if s.account.refund_note %} ({{ s.account.refund_note }}){% endif %}</p>
+    <p class="muted">لا يظهر في الغياب ولا في الامتحانات، وحسابه موقوف. حساب وكيله يتوقف إن لم يبق له تلميذ مسجّل.</p>
+    <form method="post" onsubmit="return confirm('إلغاء الانسحاب وإرجاع التلميذ إلى قسمه؟')">{% csrf_token %}<input type="hidden" name="year" value="{{ year }}">
+      <button class="btn" name="action" value="unwithdraw">↩️ إلغاء الانسحاب</button></form>
+  {% else %}
+  <form method="post" class="pay-grid" onsubmit="return confirm('تسجيل انسحاب {{ student.full_name }}؟ لن يظهر في الغياب ولا في الامتحانات، ويتوقف حسابه.')">
+    {% csrf_token %}<input type="hidden" name="year" value="{{ year }}"><input type="hidden" name="action" value="withdraw">
+    <label>تاريخ الانسحاب<input type="date" name="withdrawn_on" value="{{ today|date:'Y-m-d' }}"></label>
+    <label>المبلغ المُرجَع له
+      <select name="refund" onchange="document.getElementById('refund-amt').style.display=this.value=='part'?'':'none'">
+        <option value="none">لا شيء</option>
+        <option value="all">كل المدفوع ({{ s.paid }})</option>
+        <option value="part">جزء منه</option>
+      </select></label>
+    <label id="refund-amt" style="display:none">المبلغ<input type="number" name="refund_amount" min="1" max="{{ s.paid }}" style="width:8rem"></label>
+    <label>ملاحظة (اختياري)<input type="text" name="refund_note" maxlength="255" style="width:14rem"></label>
+    <button class="btn">تسجيل الانسحاب</button>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

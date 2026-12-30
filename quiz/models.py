@@ -3,7 +3,7 @@ import re
 from decimal import Decimal
 
 from django.contrib.auth.models import AbstractUser
-from django.core.validators import MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import Q
 from django.db.models.functions import Length
@@ -1143,3 +1143,88 @@ class Guardian(models.Model):
     @property
     def wa_link(self):
         return wa_link_for(self.whatsapp or self.phone)
+
+
+# ---------------------------------------------------------------- محاسبة الحصص الصباحية (الرسوم السنوية)
+
+# الرسوم السنوية لكل مستوى كما حددها المدير (2026-12-30). تُعدَّل من صفحة المحاسبة.
+TUITION_DEFAULT_FEES = {
+    "6AF": 35000, "1AS": 35000, "2AS": 35000,
+    "3AS": 40000, "4AS": 40000, "5MA": 40000, "5SN": 40000, "6MA": 40000, "6SN": 40000,
+    "7MA": 49000, "7SN": 49000,
+}
+TUITION_SECOND_HALF_MONTH = 2  # النصف الثاني يُسدَّد في شهر فبراير
+
+
+def tuition_school_year(day=None):
+    """سنة بداية السنة الدراسية للرسوم الصباحية: التسجيل يبدأ في يوليو."""
+    day = day or timezone.localdate()
+    return day.year if day.month >= 7 else day.year - 1
+
+
+def tuition_year_range(year):
+    """(أول يوم، آخر يوم) للسنة الدراسية: من 1 يوليو إلى 30 يونيو."""
+    import datetime
+    return datetime.date(year, 7, 1), datetime.date(year + 1, 6, 30)
+
+
+def tuition_second_half_date(year):
+    import datetime
+    return datetime.date(year + 1, TUITION_SECOND_HALF_MONTH, 1)
+
+
+class TuitionFee(models.Model):
+    """الرسوم السنوية لمستوى (6AF، 1AS ...)."""
+
+    classe = models.OneToOneField(Classe, on_delete=models.CASCADE, related_name="tuition_fee", verbose_name="المستوى")
+    amount = models.PositiveIntegerField("الرسوم السنوية", default=0)
+
+    class Meta:
+        verbose_name = "رسوم سنوية"
+        verbose_name_plural = "الرسوم السنوية"
+
+    def __str__(self):
+        return f"{self.classe.code}: {self.amount}"
+
+
+class TuitionAccount(models.Model):
+    """حساب التلميذ في سنة دراسية: الخصم بالنسبة المئوية، والانسحاب وما أُرجع له."""
+
+    student = models.ForeignKey(User, on_delete=models.CASCADE, related_name="tuition_accounts", verbose_name="التلميذ")
+    year = models.PositiveSmallIntegerField("السنة الدراسية")
+    discount = models.PositiveSmallIntegerField("الخصم %", default=0, validators=[MaxValueValidator(100)])
+    discount_note = models.CharField("سبب الخصم", max_length=255, blank=True)
+    withdrawn_on = models.DateField("تاريخ الانسحاب", null=True, blank=True)
+    refund_amount = models.PositiveIntegerField("المبلغ المُرجَع", default=0)
+    refund_note = models.CharField("ملاحظة الانسحاب", max_length=255, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = [("student", "year")]
+        verbose_name = "حساب رسوم صباحية"
+        verbose_name_plural = "حسابات الرسوم الصباحية"
+
+    def __str__(self):
+        return f"{self.student} · {self.year}"
+
+
+class TuitionPayment(models.Model):
+    """وصل دفع للرسوم السنوية (الحصص الصباحية)."""
+
+    student = models.ForeignKey(User, on_delete=models.CASCADE, related_name="tuition_payments", verbose_name="التلميذ")
+    year = models.PositiveSmallIntegerField("السنة الدراسية")
+    receipt_no = models.CharField("رقم الوصل", max_length=40)
+    amount = models.PositiveIntegerField("المبلغ", validators=[MinValueValidator(1)])
+    paid_on = models.DateField("تاريخ الدفع", default=timezone.localdate)
+    note = models.CharField("ملاحظة", max_length=255, blank=True)
+    recorded_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["paid_on", "id"]
+        unique_together = [("year", "receipt_no")]
+        verbose_name = "وصل رسوم صباحية"
+        verbose_name_plural = "وصولات الرسوم الصباحية"
+
+    def __str__(self):
+        return f"{self.receipt_no} · {self.amount}"
