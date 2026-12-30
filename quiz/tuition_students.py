@@ -12,7 +12,9 @@ from openpyxl import load_workbook
 
 from .evening import _parse_date
 from .excel import _clean, _norm_header, is_retired
-from .models import Section, TuitionAccount, TuitionPayment, User
+from django.db.models import Count
+
+from .models import Attempt, Grade, Section, TuitionAccount, TuitionPayment, User
 from .tuition import _set_guardian_active, _year, _year_ctx, names_close
 from .views import admin_required
 
@@ -155,12 +157,18 @@ def check_students(year, rows):
     paid = {}
     for p in TuitionPayment.objects.filter(year=year).only("student_id", "amount"):
         paid[p.student_id] = paid.get(p.student_id, 0) + p.amount
+    ids = [u.id for u in users.values()]
+    n_grades = dict(Grade.objects.filter(student_id__in=ids, score__isnull=False).values("student_id")
+                    .annotate(n=Count("id")).values_list("student_id", "n"))
+    n_exams = dict(Attempt.objects.filter(student_id__in=ids).values("student_id")
+                   .annotate(n=Count("id")).values_list("student_id", "n"))
     seen, names = {}, {}
     for r in rows:
         names.setdefault(" ".join(r["name"].split()), []).append(r["matricule"])
     for r in rows:
         r["errors"], r["changes"] = [], []
         r["warnings"] = list(r.get("warnings") or [])
+        r["skip_default"] = False
         if r["matricule"] in seen:
             r["errors"].append(f"رقم القيد مكرر في اللائحة (السطر {seen[r['matricule']]})")
         seen.setdefault(r["matricule"], r["line"])
@@ -186,8 +194,23 @@ def check_students(year, rows):
             r["new"] = True
             continue
         r["new"] = False
+        r["skip_default"] = False
+        results = []
+        if n_grades.get(u.id):
+            results.append(f"{n_grades[u.id]} نقطة")
+        if n_exams.get(u.id):
+            results.append(f"{n_exams[u.id]} امتحان على الموقع")
+        results = " و".join(results)
         if r["name"] and not names_close(r["name"], u.full_name):
-            r["warnings"].append(f"الاسم في الموقع: {u.full_name}")
+            r["warnings"].append(f"الاسم في الموقع: {u.full_name}"
+                                 + (f" وله {results}" if results else "")
+                                 + ". متروك تلقائياً حتى تتأكد أنه نفس التلميذ")
+            r["skip_default"] = True
+        cur_sec = u.section.code.upper() if u.section else ""
+        if results and r["section"] and cur_sec and r["section"] != cur_sec:
+            r["warnings"].append(f"له {results} في {cur_sec}: تبقى نتائجه كما هي، وتظهر مع قسمه الجديد {r['section']}")
+        if results and r["retired"] and u.is_active:
+            r["warnings"].append(f"له {results}: تبقى محفوظة، لكنه يختفي من جداول النقاط فيتغيّر ترتيب قسمه ومعدّله")
         cur = {"name": u.full_name, "section": u.section.code.upper() if u.section else "",
                "phone1": u.guardian_phone, "phone2": u.guardian_phone2, "name_latin": u.name_latin, "nni": u.nni,
                "rim": u.rim, "birth_place": u.birth_place,

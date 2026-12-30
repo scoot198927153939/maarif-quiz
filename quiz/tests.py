@@ -2226,3 +2226,31 @@ class TuitionStudentEditTests(TestCase):
                          ("38361638", "2AS1", "2AS", datetime.date(2013, 5, 2)))
         resp = self.client.post(url, {**data, "matricule": "1205"})
         self.assertContains(resp, "رقم القيد مستعمل لتلميذ آخر")
+
+
+class TuitionImportResultsTests(TestCase):
+    def test_name_mismatch_skipped_and_results_kept(self):
+        from .models import Grade, GradeAssessment, Section
+        admin = User.objects.create_user("boss", password="x", role=User.ADMIN)
+        u = User.objects.create_user("1500", password="x", role=User.STUDENT, matricule="1500", full_name="فاطمة الزهراء",
+                                     section=Section.objects.get(code="3AS1"))
+        v = User.objects.create_user("1501", password="x", role=User.STUDENT, matricule="1501", full_name="سيدي محمد",
+                                     section=Section.objects.get(code="3AS1"))
+        a = GradeAssessment.objects.first() or GradeAssessment.objects.create(name="اختبار 1")
+        for st in (u, v):
+            Grade.objects.create(assessment=a, student=st, section=st.section, subject="M", score=12)
+        self.client.force_login(admin)
+        url = reverse("tuition_students_import") + "?year=2026"
+        text = ("MATR\tPOUR\tالاسم\tالقسم\tTEL1\tTEL2W\tRetiré\n"
+                "1500\t\tعبد الله ولد احمد\t3AS2\t22222222\t22222222\t\n"
+                "1501\t\tسيدي محمد\t3AS2\t22222223\t22222223\t\n")
+        self.client.post(url, {"text": text, "year": "2026"})
+        resp = self.client.get(url)
+        self.assertContains(resp, "متروك تلقائياً")
+        self.assertContains(resp, "تبقى نتائجه كما هي")
+        self.client.post(url, {"step": "apply", "year": "2026", "skip_2": "1"})
+        u.refresh_from_db()
+        v.refresh_from_db()
+        self.assertEqual((u.full_name, u.section.code), ("فاطمة الزهراء", "3AS1"))
+        self.assertEqual(v.section.code, "3AS2")
+        self.assertEqual(Grade.objects.filter(score=12).count(), 2)

@@ -30,7 +30,7 @@
       <span class="badge ko">فيها خطأ (لن تُستورد): {{ n_bad }}</span>
     </p>
     <p>{{ rows|length }} تلميذ في اللائحة · لهم خصم: {{ n_disc }} · منسحبون (Retiré): {{ n_retired }} · مسجّلون في الموقع وليسوا في اللائحة: {{ missing|length }}</p>
-    <small class="muted d-block">الأخطاء ثم التنبيهات ثم التغييرات أولاً. علّم «ترك» على أي سطر لا تريد استيراده.</small>
+    <small class="muted d-block">الأخطاء ثم التنبيهات ثم التغييرات أولاً. علّم «ترك» على أي سطر لا تريد استيراده. نقاط التلاميذ ونتائج امتحاناتهم لا تُحذف ولا تتغيّر بالاستيراد؛ السطر الذي يختلف فيه الاسم عن الموقع متروك تلقائياً.</small>
   </div>
   <div class="table-wrap"><table class="table">
     <thead><tr><th>السطر</th><th>رقم القيد</th><th>الاسم</th><th>القسم</th><th>الخصم</th><th>TEL1</th><th>TEL2W</th><th>Retiré</th><th>ما سيحدث</th><th>ترك</th></tr></thead>
@@ -45,7 +45,7 @@
           {% if not r.errors %}{% if r.new %}<b>تلميذ جديد</b>{% elif not r.changes %}<small class="muted">لا تغيير</small>{% endif %}{% endif %}
           {% for c in r.changes %}<small>• {{ c }}</small><br>{% endfor %}
           {% for w in r.warnings %}<small class="warn-text">⚠️ {{ w }}</small><br>{% endfor %}</td>
-        <td>{% if not r.errors %}<input type="checkbox" name="skip_{{ r.line }}" value="1">{% endif %}</td>
+        <td>{% if not r.errors %}<input type="checkbox" name="skip_{{ r.line }}" value="1" {% if r.skip_default %}checked{% endif %}>{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>
