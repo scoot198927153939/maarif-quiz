@@ -36,6 +36,18 @@
   {% if siblings %}<p style="margin-bottom:0">إخوته عند نفس الوكيل: {% for b in siblings %}<a href="{% url 'tuition_student' b.id %}?year={{ year }}">{{ b.full_name }} ({{ b.section.code|default:"" }}){% if not b.is_active %} · منسحب{% endif %}</a>{% if not forloop.last %}، {% endif %}{% endfor %}</p>{% endif %}
 </div>
 
+<details class="card" id="edit" {% if edit_open %}open{% endif %}>
+  <summary><b>✏️ تعديل بيانات التلميذ</b></summary>
+  <form method="post" style="margin-top:.6rem">
+    {% csrf_token %}<input type="hidden" name="year" value="{{ year }}"><input type="hidden" name="action" value="details">
+    <div class="pay-grid">
+      {% for f in details_form %}<label>{{ f.label }}{{ f }}{% for e in f.errors %}<small style="color:#b42318">{{ e }}</small>{% endfor %}</label>{% endfor %}
+    </div>
+    <button class="btn primary" style="margin-top:.6rem">💾 حفظ البيانات</button>
+  </form>
+  <small class="muted">الخصم والانسحاب في الأسفل. تغيير رقم القيد لا يغيّر اسم المستخدم للدخول.</small>
+</details>
+
 <div class="card">
   <h3 style="margin-top:0">💵 تسجيل دفعة</h3>
   <form method="post" class="pay-grid">

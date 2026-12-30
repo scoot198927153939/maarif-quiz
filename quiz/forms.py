@@ -243,3 +243,34 @@ class LoginForm(AuthenticationForm):
             if fails >= LOCK_FAILURES:
                 raise forms.ValidationError(self.error_messages["locked"], code="locked")
         return super().clean()
+
+
+class StudentDetailsForm(forms.ModelForm):
+    """تعديل بيانات التلميذ من صفحة حسابه في المحاسبة."""
+
+    class Meta:
+        model = User
+        fields = ["full_name", "matricule", "section", "guardian_phone", "guardian_phone2",
+                  "name_latin", "nni", "rim", "birth_place", "birth_date"]
+        widgets = {"birth_date": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")}
+        labels = {"guardian_phone": "هاتف الوكيل (TEL1)", "guardian_phone2": "الواتساب (TEL2W)"}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["section"].required = True
+        self.fields["full_name"].required = True
+        self.fields["matricule"].required = True
+
+    def clean_matricule(self):
+        mat = (self.cleaned_data.get("matricule") or "").strip()
+        if User.objects.filter(matricule=mat).exclude(pk=self.instance.pk).exists():
+            raise forms.ValidationError("رقم القيد مستعمل لتلميذ آخر.")
+        return mat
+
+    def save(self, commit=True):
+        u = super().save(commit=False)
+        if u.section_id:
+            u.classe = u.section.classe
+        if commit:
+            u.save()
+        return u

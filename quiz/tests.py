@@ -2202,3 +2202,27 @@ class TuitionStudentsImportTests(TestCase):
         row = [r for r in resp.context["rows"] if r["student"].matricule == "1004"][0]
         self.assertEqual(row["refund"], 12250)
         self.assertContains(self.client.get(reverse("tuition_student", args=[u.id]) + "?year=2026"), "كل ما دفع")
+
+
+class TuitionStudentEditTests(TestCase):
+    def test_edit_details(self):
+        import datetime
+        from .models import Section
+        admin = User.objects.create_user("boss", password="x", role=User.ADMIN)
+        u = User.objects.create_user("1204", password="x", role=User.STUDENT, matricule="1204", full_name="محمد",
+                                     section=Section.objects.get(code="2AS2"), guardian_phone="383616386")
+        User.objects.create_user("1205", password="x", role=User.STUDENT, matricule="1205", full_name="x",
+                                 section=Section.objects.get(code="2AS2"))
+        self.client.force_login(admin)
+        url = reverse("tuition_student", args=[u.id]) + "?year=2026"
+        self.assertContains(self.client.get(url + "&edit=1"), "تعديل بيانات التلميذ")
+        data = {"action": "details", "year": "2026", "full_name": "محمد سالم مولاي احمد", "matricule": "1204",
+                "section": Section.objects.get(code="2AS1").id, "guardian_phone": "38361638",
+                "guardian_phone2": "22015637", "name_latin": "Mohamed Salem", "nni": "123", "rim": "RIM1",
+                "birth_place": "Ksar", "birth_date": "2013-05-02"}
+        self.client.post(url, data)
+        u.refresh_from_db()
+        self.assertEqual((u.guardian_phone, u.section.code, u.classe.code, u.birth_date),
+                         ("38361638", "2AS1", "2AS", datetime.date(2013, 5, 2)))
+        resp = self.client.post(url, {**data, "matricule": "1205"})
+        self.assertContains(resp, "رقم القيد مستعمل لتلميذ آخر")
