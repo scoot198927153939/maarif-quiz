@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}تعديل الوصل {{ p.receipt_no }}{% endblock %}
+{% block content %}
+<div class="page-head"><h1>✏️ تعديل الوصل {{ p.receipt_no }}</h1>
+  <div class="actions"><a class="btn" href="{{ back }}">→ حساب {{ p.student.full_name }}</a></div></div>
+<div class="card">
+  <form method="post" class="inline-form" style="align-items:end;flex-wrap:wrap;gap:.6rem 1rem">
+    {% csrf_token %}
+    <label>رقم القيد<input type="text" name="matricule" value="{{ p.student.matricule }}" style="width:7rem"></label>
+    <label>رقم الوصل<input type="text" name="receipt_no" value="{{ p.receipt_no }}" required dir="ltr" style="width:8rem"></label>
+    <label>المبلغ<input type="number" name="amount" min="1" value="{{ p.amount }}" required style="width:8rem"></label>
+    <label>التاريخ<input type="date" name="paid_on" value="{{ p.paid_on|date:'Y-m-d' }}"></label>
+    <label>ملاحظة<input type="text" name="note" value="{{ p.note }}" maxlength="255" style="width:14rem"></label>
+    <button class="btn primary">💾 حفظ</button>
+  </form>
+  <small class="muted">غيّر رقم القيد لنقل الوصل إلى تلميذ آخر.</small>
+</div>
+{% endblock %}

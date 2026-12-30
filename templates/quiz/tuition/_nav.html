@@ -1,0 +1,5 @@
+<nav class="section-nav no-print">
+  <a class="{% if tab == 'home' %}active{% endif %}" href="{% url 'tuition_home' %}?year={{ year }}">💰 الحسابات والفرز</a>
+  <a class="{% if tab == 'bulk' %}active{% endif %}" href="{% url 'tuition_bulk' %}?year={{ year }}">📋 لصق لائحة الوصولات</a>
+  <a class="{% if tab == 'search' %}active{% endif %}" href="{% url 'tuition_search' %}">🔎 البحث عن وصل</a>
+</nav>

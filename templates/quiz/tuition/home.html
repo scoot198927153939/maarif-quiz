@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}محاسبة الحصص الصباحية{% endblock %}
+{% block head %}<style>
+  .st-none{background:#fdecea}.st-first{background:#fff1e0}.st-second{background:#fff8e8}.st-done{background:#eefaf1}
+  .st-free{background:#eef3fb}.st-withdrawn{background:#ececec;color:#555}.st-nofee{background:#fff}
+  .fees-grid{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:end}
+  .fees-grid label{display:flex;flex-direction:column;font-weight:600}
+  .fees-grid input{width:7rem}
+  .tabs-row a{margin-inline-end:.3rem}
+</style>{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>💰 محاسبة الحصص الصباحية · <span dir="ltr">{{ year_label }}</span></h1>
+  <div class="actions"><a class="btn" href="?year={{ prev_year }}">→ <span dir="ltr">{{ prev_year }}-{{ year }}</span></a>
+    <a class="btn" href="?year={{ next_year }}"><span dir="ltr">{{ next_year }}-{{ next_year|add:1 }}</span> ←</a></div>
+</div>
+{% with tab="home" %}{% include "quiz/tuition/_nav.html" %}{% endwith %}
+
+<details class="card no-print">
+  <summary><b>الرسوم السنوية لكل مستوى</b> · النصف عند التسجيل، والنصف الآخر في فبراير (<span dir="ltr">{{ second_half_date|date:"d/m/Y" }}</span>)</summary>
+  <form method="post" style="margin-top:.6rem">
+    {% csrf_token %}<input type="hidden" name="year" value="{{ year }}">
+    <div class="fees-grid">
+      {% for l in levels %}<label><span dir="ltr">{{ l.classe.code }}</span><input type="number" name="fee_{{ l.classe.id }}" min="0" value="{{ l.fee }}"></label>{% endfor %}
+      <button class="btn primary" name="save_fees" value="1">حفظ الرسوم</button>
+    </div>
+  </form>
+</details>
+
+<div class="card filters-form no-print">
+  <form method="get" class="inline-form" style="align-items:end;flex-wrap:wrap">
+    <input type="hidden" name="year" value="{{ year }}"><input type="hidden" name="show" value="{{ show }}">
+    <label>القسم
+      <select name="section" onchange="this.form.submit()">
+        <option value="">كل الأقسام</option>
+        {% for s in sections %}<option value="{{ s.id }}" {% if section and s.id == section.id %}selected{% endif %}>{{ s.code }}</option>{% endfor %}
+      </select></label>
+    <label>بحث<input type="search" name="q" value="{{ q }}" placeholder="رقم القيد أو الاسم أو رقم الوصل" style="width:16rem"></label>
+    <button class="btn">بحث</button>
+    {% if q %}<a class="btn" href="?year={{ year }}&show={{ show }}{% if section %}&section={{ section.id }}{% endif %}">إلغاء البحث</a>{% endif %}
+  </form>
+</div>
+
+<div class="tabs-row no-print" style="margin:.5rem 0">
+  {% for key, label, n in tabs %}
+  <a class="btn {% if show == key and not q %}primary{% endif %}" href="?year={{ year }}&show={{ key }}{% if section %}&section={{ section.id }}{% endif %}">{{ label }} ({{ n }})</a>
+  {% endfor %}
+</div>
+
+<div class="card">
+  <p style="margin:0">{{ rows|length }} تلميذ · المطلوب: <b>{{ totals.due }}</b> · المدفوع: <b>{{ totals.paid }}</b> · المتبقي: <b>{{ totals.remaining }}</b> · المطلوب الآن (متأخر): <b style="color:#b42318">{{ totals.late_amount }}</b>{% if totals.refund %} · المُرجَع للمنسحبين: <b>{{ totals.refund }}</b>{% endif %} أوقية
+  <a class="btn small no-print" href="?{{ excel_query }}">⬇️ Excel</a>
+  <button class="btn small no-print" onclick="window.print()">🖨️ سحب</button></p>
+  {% if show == "late" and not q %}<small class="muted d-block">المتأخرون: من لم يسدد النصف الأول كاملاً، ومن لم يكمل كل المبلغ بعد <span dir="ltr">{{ second_half_date|date:"d/m/Y" }}</span>.</small>{% endif %}
+</div>
+
+<div class="table-wrap">
+<table class="table">
+  <thead><tr><th>#</th><th>رقم القيد</th><th>الاسم</th><th>القسم</th><th>الرسوم</th><th>الخصم</th><th>المطلوب</th><th>المدفوع</th><th>المتبقي</th><th>المطلوب الآن</th><th>الحالة</th><th class="no-print"></th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr class="st-{{ r.status }}">
+      <td>{{ forloop.counter }}</td><td>{{ r.student.matricule }}</td><td>{{ r.student.full_name }}</td>
+      <td dir="ltr">{{ r.student.section.code|default:"" }}</td>
+      <td>{{ r.fee }}</td><td>{% if r.discount %}{{ r.discount }}%{% endif %}</td><td>{{ r.due }}</td>
+      <td><b>{{ r.paid }}</b>{% if r.extra %} <small class="warn-text">(+{{ r.extra }})</small>{% endif %}</td>
+      <td>{{ r.remaining }}</td><td>{% if r.late_amount %}<b style="color:#b42318">{{ r.late_amount }}</b>{% endif %}</td>
+      <td>{{ r.status_label }}{% if r.status == "withdrawn" %}<br><small>{{ r.account.withdrawn_on|date:"d/m/Y" }}{% if r.refund %} · أُرجع {{ r.refund }}{% else %} · بلا إرجاع{% endif %}</small>{% endif %}</td>
+      <td class="no-print" style="white-space:nowrap"><a class="btn small primary" href="{% url 'tuition_student' r.student.id %}?year={{ year }}">الحساب</a>
+        {% if r.wa_message %}<a class="btn small" target="_blank" href="{{ r.wa_message }}">💬 تذكير</a>{% endif %}</td>
+    </tr>
+  {% empty %}<tr><td colspan="12" class="muted">لا يوجد تلاميذ هنا.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

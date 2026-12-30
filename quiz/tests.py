@@ -2048,3 +2048,99 @@ class EveningStudentPurgeTests(TestCase):
         self.assertFalse(EveningStudent.objects.filter(pk=st.pk).exists())
         self.assertFalse(EveningPayment.objects.filter(receipt_no="3757").exists())
         self.assertFalse(User.objects.filter(pk=u.pk).exists())
+
+
+class TuitionTests(TestCase):
+    def setUp(self):
+        from .models import Guardian, Section
+        self.admin = User.objects.create_user("boss", password="x", role=User.ADMIN)
+        s4 = Section.objects.get(code="4AS1")
+        s7 = Section.objects.get(code="7SN1")
+        mk = lambda m, n, s: User.objects.create_user(m, password="x", role=User.STUDENT, matricule=m, full_name=n,
+                                                      section=s)
+        self.a = mk("1006", "نهلة اسويدات", s4)
+        self.b = mk("1003", "دنيا محمد الوداني", s7)
+        self.c = mk("1050", "محمد سيدي مولود", s4)
+        self.g = Guardian.objects.create(name="وكيل")
+        self.g.user = User.objects.create_user("22222222", password="x", role=User.GUARDIAN)
+        self.g.save()
+        self.c.guardian = self.g
+        self.c.save()
+        self.client.force_login(self.admin)
+
+    def test_fees_seeded(self):
+        from .models import TuitionFee
+        fees = {f.classe.code: f.amount for f in TuitionFee.objects.select_related("classe")}
+        self.assertEqual((fees["6AF"], fees["1AS"], fees["4AS"], fees["7SN"]), (35000, 35000, 40000, 49000))
+
+    def test_parse_and_import_with_inferred_discount(self):
+        from .models import TuitionAccount, TuitionPayment
+        url = reverse("tuition_bulk") + "?year=2026"
+        text = ("CtrlDate\t\tReçu\tMont2.\tMTR\tNom\tClas.\tpource\n"
+                "17/09/2026\t\t3106\t36 000\t1006\tنهلة اسويدات\t4AS1\t10%\n"
+                "25/08/2026\t\t3103\t20 000\t1003\tدنيا محمد الوداني\t7SN1\t0%\n"
+                "30/09/2026\t\t3202\t36 000\t1050\tمحمد سيدي مولود\t4AS1\t0%\n"
+                "29/09/2026\t\t3151\t0\t1801\tغير موجود\t3AS2\t100%\n")
+        self.client.post(url, {"text": text, "year": "2026"})
+        resp = self.client.get(url)
+        self.assertContains(resp, "مستنتج من المبلغ")
+        self.assertContains(resp, "لا يوجد في الموقع تلميذ برقم القيد 1801")
+        disc = {f"disc_{s.id}": v for s, v in ((self.a, "10"), (self.b, "0"), (self.c, "10"))}
+        self.client.post(url, {"step": "apply", "year": "2026", **disc})
+        self.assertEqual(TuitionPayment.objects.count(), 3)
+        self.assertEqual(TuitionAccount.objects.get(student=self.c).discount, 10)
+        resp = self.client.get(reverse("tuition_home") + "?year=2026&show=all")
+        rows = {r["student"].matricule: r for r in resp.context["rows"]}
+        self.assertEqual(rows["1006"]["status"], "done")
+        self.assertEqual(rows["1003"]["status"], "first")  # 20000 < 24500
+        self.assertEqual(rows["1003"]["late_amount"], 4500)
+
+    def test_second_half_and_none(self):
+        from .tuition import _summary
+        import datetime
+        s = _summary(self.a, 40000, None, 20000, datetime.date(2026, 12, 30), 2026)
+        self.assertEqual((s["status"], s["late"]), ("second", False))
+        s = _summary(self.a, 40000, None, 20000, datetime.date(2027, 2, 1), 2026)
+        self.assertEqual((s["status"], s["late_amount"]), ("second", 20000))
+        s = _summary(self.a, 40000, None, 0, datetime.date(2026, 12, 30), 2026)
+        self.assertEqual((s["status"], s["late_amount"]), ("none", 20000))
+
+    def test_withdraw_refund_and_guardian(self):
+        from .models import TuitionAccount, TuitionPayment
+        TuitionPayment.objects.create(student=self.c, year=2026, receipt_no="1", amount=20000)
+        url = reverse("tuition_student", args=[self.c.id]) + "?year=2026"
+        self.client.post(url, {"action": "withdraw", "year": "2026", "withdrawn_on": "2026-12-01", "refund": "part",
+                               "refund_amount": "5000"})
+        self.c.refresh_from_db()
+        self.g.user.refresh_from_db()
+        acc = TuitionAccount.objects.get(student=self.c)
+        self.assertEqual(acc.refund_amount, 5000)
+        self.assertFalse(self.c.is_active)
+        self.assertFalse(self.g.user.is_active)
+        # re-importing the roster with Retiré empty keeps the withdrawn student off
+        from openpyxl import Workbook
+        wb = Workbook()
+        ws = wb.active
+        ws.append(["رقم قيد الطالب", "القسم", "اسم الطالب", "رقم هاتف الوكيل", "رقم الواتساب", "رقم هاتف الوكيل2", "Retiré"])
+        ws.append(["1050", "4AS1", "محمد سيدي مولود", "", "", "", ""])
+        buf = io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+        excel.import_roster(buf)
+        self.c.refresh_from_db()
+        self.assertFalse(self.c.is_active)
+        self.client.post(url, {"action": "unwithdraw", "year": "2026"})
+        self.c.refresh_from_db()
+        self.g.user.refresh_from_db()
+        self.assertTrue(self.c.is_active and self.g.user.is_active)
+
+    def test_full_refund_and_student_page(self):
+        from .models import TuitionPayment
+        TuitionPayment.objects.create(student=self.b, year=2026, receipt_no="3410", amount=73000)
+        url = reverse("tuition_student", args=[self.b.id]) + "?year=2026"
+        self.assertContains(self.client.get(url), "زيادة على المطلوب")
+        self.client.post(url, {"action": "withdraw", "year": "2026", "refund": "all"})
+        resp = self.client.get(reverse("tuition_home") + "?year=2026&show=withdrawn")
+        self.assertEqual(resp.context["rows"][0]["refund"], 73000)
+        self.assertEqual(self.client.get(reverse("tuition_home") + "?year=2026&show=late&excel=1").status_code, 200)
+        self.assertContains(self.client.get(reverse("tuition_search") + "?q=3410"), "3410")

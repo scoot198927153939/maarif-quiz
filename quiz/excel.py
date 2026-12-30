@@ -7,7 +7,7 @@ from django.db import transaction
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
-from .models import Choice, Classe, Question, Section, Teacher, User
+from .models import Choice, Classe, Question, Section, Teacher, TuitionAccount, User, tuition_school_year
 from .topics import guess_topic
 
 ARABIC_LETTERS = {"أ": "A", "ا": "A", "ب": "B", "ج": "C", "د": "D", "ه": "E", "هـ": "E", "و": "F"}
@@ -507,6 +507,10 @@ def import_roster(file):
             user.guardian_phone, user.whatsapp, user.guardian_phone2 = p1, wa, p2
             if retired is not None:  # المنسحب لا يظهر في قسمه ولا في الغياب ولا يدخل الموقع
                 user.is_active = not retired
+                # من سُجّل انسحابه في المحاسبة يبقى موقوفاً حتى يُلغى الانسحاب من صفحة حسابه
+                if user.is_active and user.pk and TuitionAccount.objects.filter(
+                        student=user, year=tuition_school_year(), withdrawn_on__isnull=False).exists():
+                    user.is_active = False
             user.save()
     return created, updated, errors
 

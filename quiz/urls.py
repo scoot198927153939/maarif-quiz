@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import activity, attendance, evening, evening_accounts, evening_update, grades, guardians, parent, lessons, library, timetable, videos, views
+from . import activity, attendance, evening, evening_accounts, evening_update, grades, guardians, parent, lessons, tuition, library, timetable, videos, views
 
 urlpatterns = [
     path("", views.home, name="home"),
@@ -61,6 +61,12 @@ urlpatterns = [
     path("grades/section/<int:section_id>/export/", grades.grades_export, name="grades_export"),
     path("grades/section/<int:section_id>/<int:assessment_id>/<str:subject>/", grades.grades_entry, name="grades_entry"),
     path("grades/assessment/<int:pk>/delete/", grades.grades_assessment_delete, name="grades_assessment_delete"),
+    path("tuition/", tuition.tuition_home, name="tuition_home"),
+    path("tuition/bulk/", tuition.tuition_bulk, name="tuition_bulk"),
+    path("tuition/search/", tuition.tuition_search, name="tuition_search"),
+    path("tuition/student/<int:student_id>/", tuition.tuition_student, name="tuition_student"),
+    path("tuition/payment/<int:pk>/edit/", tuition.tuition_payment_edit, name="tuition_payment_edit"),
+    path("tuition/payment/<int:pk>/delete/", tuition.tuition_payment_delete, name="tuition_payment_delete"),
     path("evening/accounts/", evening_accounts.evening_accounts, name="evening_accounts"),
     path("evening/<int:group_id>/accounts/", evening_accounts.evening_account, name="evening_account"),
     path("evening/<int:group_id>/pay/", evening_accounts.evening_pay, name="evening_pay"),

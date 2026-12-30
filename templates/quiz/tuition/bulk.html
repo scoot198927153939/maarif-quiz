@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}لصق لائحة الوصولات · الحصص الصباحية{% endblock %}
+{% block content %}
+<div class="page-head"><h1>📋 لصق لائحة وصولات الحصص الصباحية · <span dir="ltr">{{ year_label }}</span></h1></div>
+{% with tab="bulk" %}{% include "quiz/tuition/_nav.html" %}{% endwith %}
+
+{% if not rows %}
+<div class="card">
+  <form method="post">
+    {% csrf_token %}<input type="hidden" name="year" value="{{ year }}">
+    <p><b>الصق الوصولات من Excel</b> كما هي: التاريخ، رقم الوصل، المبلغ، رقم القيد، الاسم، القسم، نسبة الخصم (مثل 10%). سطر العناوين يُتجاهل.</p>
+    <textarea name="text" rows="16" style="width:100%;font-family:inherit" placeholder="28/07/2026		3101	20 000	1001	زيدان محمد العربي مولاي الزين	3AS2	0%">{{ text }}</textarea>
+    <button class="btn primary">مراجعة ومعاينة</button>
+  </form>
+  <small class="muted d-block">لا يُسجَّل شيء في هذه الخطوة. الأسطر التي مبلغها 0 لا تُسجَّل كوصل، لكن نسبة خصمها تُحفظ. إن كانت النسبة 0% والمدفوع يساوي الرسوم بعد خصم مألوف (مثل 36 000 من 40 000) يُقترح ذلك الخصم، ويمكنك تعديله.</small>
+</div>
+{% else %}
+<form method="post">
+  {% csrf_token %}<input type="hidden" name="step" value="apply"><input type="hidden" name="year" value="{{ year }}">
+  <div class="card">
+    <p>
+      <span class="badge">وصولات جديدة جاهزة: {{ n_new }}</span>
+      <span class="badge ok">مسجّلة من قبل: {{ n_recorded }}</span>
+      <span class="badge">أسطر بمبلغ 0: {{ n_zero }}</span>
+      <span class="badge warn">فيها تنبيه: {{ n_warn }}</span>
+      <span class="badge ko">فيها خطأ (لن تُسجَّل): {{ n_bad }}</span>
+    </p>
+    <p>مجموع اللائحة: <b>{{ total_list }}</b> أوقية · خصومات مستنتجة: <b>{{ n_inferred }}</b> · تلاميذ مدفوعهم أكثر من المطلوب: <b>{{ n_over }}</b></p>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0">1. الخصم لكل تلميذ ({{ students|length }})</h3>
+    <small class="muted d-block">التلاميذ الذين فيهم ملاحظة أولاً. غيّر الخصم إن كان خطأ؛ يُحفظ ما في الخانة عند التأكيد.</small>
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>رقم القيد</th><th>التلميذ</th><th>القسم</th><th>الرسوم</th><th>في اللائحة</th><th>المدفوع</th><th>الخصم %</th><th>المطلوب</th><th>ملاحظة</th></tr></thead>
+      <tbody>
+      {% for i in students %}
+        <tr style="background:{% if i.warn %}#fdecea{% elif i.inferred %}#fff8e8{% else %}#fff{% endif %}">
+          <td>{{ i.student.matricule }}</td><td>{{ i.student.full_name }}</td><td dir="ltr">{{ i.student.section.code|default:"" }}</td>
+          <td>{{ i.fee }}</td><td>{{ i.list_pct }}%</td><td><b>{{ i.total }}</b></td>
+          <td><input type="number" name="disc_{{ i.student.id }}" min="0" max="100" value="{{ i.discount }}" style="width:4.5rem;{% if i.inferred %}background:#ffe9b3;font-weight:700{% endif %}"></td>
+          <td>{{ i.due }}</td>
+          <td>{% if i.note %}<small>{{ i.note }}</small>{% endif %}{% if i.warn %}<br><small style="color:#b42318">⚠️ {{ i.warn }}</small>{% endif %}
+            {% if i.current is not None and i.current != i.discount %}<br><small class="warn-text">الخصم الحالي في الموقع: {{ i.current }}%</small>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0">2. الوصولات ({{ rows|length }} سطر)</h3>
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>السطر</th><th>التاريخ</th><th>رقم الوصل</th><th>المبلغ</th><th>رقم القيد</th><th>الاسم في اللائحة</th><th>القسم</th><th>%</th><th>الحالة</th><th>ترك</th></tr></thead>
+      <tbody>
+      {% for r in rows %}
+        <tr style="background:{% if r.errors %}#fdecea{% elif r.recorded %}#eefaf1{% elif r.warnings %}#fff8e8{% elif not r.amount %}#f4f4f4{% else %}#fff{% endif %}">
+          <td>{{ r.line }}</td><td dir="ltr">{{ r.day|date:"d/m/Y" }}</td><td dir="ltr"><b>{{ r.receipt }}</b></td><td>{{ r.amount }}</td>
+          <td>{{ r.matricule }}</td><td>{{ r.name }}</td><td dir="ltr">{{ r.section }}</td><td>{% if r.pct is not None %}{{ r.pct }}%{% endif %}</td>
+          <td>{% if r.errors %}{% for e in r.errors %}<small style="color:#b42318">✖ {{ e }}</small><br>{% endfor %}
+              {% elif r.recorded %}<b>✓ مسجّل</b>{% elif not r.amount %}<small class="muted">تسجيل بلا دفع</small>{% else %}<b>جديد</b>{% endif %}
+              {% for w in r.warnings %}<br><small class="warn-text">⚠️ {{ w }}</small>{% endfor %}</td>
+          <td>{% if r.amount and not r.recorded and not r.errors %}<input type="checkbox" name="skip_{{ r.line }}" value="1">{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </div>
+  <div class="card">
+    <button class="btn primary" onclick="return confirm('تسجيل {{ n_new }} وصل وحفظ الخصومات؟')">✅ تسجيل الوصولات الجديدة ({{ n_new }}) وحفظ الخصومات</button>
+    <a class="btn" href="{% url 'tuition_bulk' %}?year={{ year }}&reset=1">لصق لائحة أخرى</a>
+  </div>
+</form>
+{% endif %}
+{% endblock %}

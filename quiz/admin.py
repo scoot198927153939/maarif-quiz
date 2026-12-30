@@ -89,3 +89,10 @@ from .models import Video  # noqa: E402
 class VideoAdmin(admin.ModelAdmin):
     list_display = ("lesson", "title", "classe", "subject", "lesson_number", "order")
     list_filter = ("classe", "subject")
+
+
+from .models import TuitionAccount, TuitionFee, TuitionPayment  # noqa: E402
+
+admin.site.register(TuitionFee)
+admin.site.register(TuitionAccount)
+admin.site.register(TuitionPayment)
