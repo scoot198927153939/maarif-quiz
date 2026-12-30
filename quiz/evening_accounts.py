@@ -679,3 +679,29 @@ def evening_receipt_search(request):
             Q(receipt_no__iexact=q) | Q(student__matricule=q) | Q(student__full_name__icontains=q))
             .select_related("student__group").order_by("-year", "-paid_on", "-id")[:200])
     return render(request, "quiz/evening/receipt_search.html", {"q": q, "results": results})
+
+
+# ---------------------------------------------------------------- الحذف النهائي لتلميذ مسائي
+
+@admin_required
+@require_POST
+def evening_student_purge(request, es_id):
+    """حذف نهائي: التلميذ المسائي ودفعاته وأشهره الخاصة وغيابه، وحسابه إن كان حساباً مسائياً فقط.
+    يجب كتابة رقم قيده للتأكيد. لا يمكن التراجع."""
+    st = get_object_or_404(EveningStudent.objects.select_related("group", "user"), pk=es_id)
+    group = st.group
+    if _clean(request.POST.get("confirm")) != st.matricule:
+        messages.error(request, f"لم يُحذف شيء: اكتب رقم القيد {st.matricule} بالضبط للتأكيد.")
+        return redirect(f"{reverse('evening_pay', args=[group.id])}?student={st.id}")
+    n_pay = st.payments.count()
+    total = sum(p.amount for p in st.payments.all())
+    user = st.user
+    drop_user = (user is not None and user.is_student and not user.classe_id and not user.section_id
+                 and not user.evening_records.exclude(pk=st.pk).exists())
+    name, mat = st.full_name, st.matricule
+    st.delete()
+    if drop_user:
+        user.delete()
+    messages.success(request, f"حُذف نهائياً: {name} ({mat}) مع {n_pay} وصل ({total} أوقية)"
+                              + (" وحسابه." if drop_user else ". حسابه بقي لأنه حساب في المدرسة النهارية أو مرتبط بقسم آخر."))
+    return redirect(f"{reverse('evening_pay', args=[group.id])}")

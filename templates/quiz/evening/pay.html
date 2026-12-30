@@ -136,6 +136,15 @@
   {% if history %}
   {% include "quiz/evening/_payments_table.html" with payments=history show_student=False %}
   {% else %}<p class="muted">لا توجد دفعات بعد.</p>{% endif %}
+  <details class="card no-print" style="background:#fff5f5;border:1px solid #f1b8b2">
+    <summary><b style="color:#b42318">🗑️ حذف نهائي لهذا التلميذ</b> <small class="muted">مثلاً تلميذ مكرر</small></summary>
+    <p>يُحذف <b>{{ student.full_name }}</b> نهائياً مع <b>كل دفعاته</b> وأشهره الخاصة وغيابه، وحسابه في الموقع إن كان حساباً مسائياً فقط. <b>لا يمكن التراجع.</b></p>
+    <form method="post" action="{% url 'evening_student_purge' student.id %}" class="inline-form" onsubmit="return confirm('حذف {{ student.full_name }} نهائياً مع دفعاته؟ لا يمكن التراجع.')">
+      {% csrf_token %}
+      <label>اكتب رقم قيده للتأكيد ({{ student.matricule }}) <input type="text" name="confirm" required dir="ltr" style="width:8rem" autocomplete="off"></label>
+      <button class="btn danger">حذف نهائي</button>
+    </form>
+  </details>
 </div>
 {% endif %}
 
