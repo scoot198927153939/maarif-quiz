@@ -1957,3 +1957,27 @@ class EveningWithdrawalTests(TestCase):
         st.refresh_from_db()
         self.assertTrue(st.is_active)
         self.assertIsNone(st.withdrawn_on)
+
+
+class EveningPaymentEditTests(TestCase):
+    def test_edit_payment(self):
+        import datetime
+        from .models import EveningGroup, EveningPayment, EveningStudent
+        admin = User.objects.create_user("boss", password="x", role=User.ADMIN)
+        g = EveningGroup.objects.create(code="4ASCS", monthly_fee=3000)
+        a = EveningStudent.objects.create(group=g, matricule="2000", full_name="أ")
+        b = EveningStudent.objects.create(group=g, matricule="2001", full_name="ب")
+        p = EveningPayment.objects.create(student=a, year=2026, amount=3000, receipt_no="3713", months="2",
+                                          paid_on=datetime.date(2026, 11, 25))
+        EveningPayment.objects.create(student=a, year=2026, amount=3000, receipt_no="3714", months="1")
+        self.client.force_login(admin)
+        url = reverse("evening_payment_edit", args=[p.id])
+        self.assertContains(self.client.get(url), "3713")
+        self.client.post(url, {"student": b.id, "receipt_no": "3714", "paid_on": "2026-11-25", "amt_1": "3000"})
+        p.refresh_from_db()
+        self.assertEqual(p.receipt_no, "3713")  # رقم مكرر: لم يتغيّر شيء
+        self.client.post(url, {"student": b.id, "receipt_no": "3713", "paid_on": "2026-11-26",
+                               "amt_1": "3000", "amt_2": "3000", "note": "شهران"})
+        p.refresh_from_db()
+        self.assertEqual((p.student_id, p.amount, p.shares, str(p.paid_on), p.note),
+                         (b.id, 6000, {1: 3000, 2: 3000}, "2026-11-26", "شهران"))
