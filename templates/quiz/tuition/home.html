@@ -74,7 +74,9 @@
       <td>{{ r.status_label }}{% if r.status == "withdrawn" %}<br><small>{{ r.account.withdrawn_on|date:"d/m/Y" }}{% if r.refund %} · أُرجع {{ r.refund }}{% else %} · بلا إرجاع{% endif %}</small>{% endif %}</td>
       <td class="no-print" style="white-space:nowrap"><a class="btn small primary" href="{% url 'tuition_student' r.student.id %}?year={{ year }}">الحساب</a>
         <a class="btn small" href="{% url 'tuition_student' r.student.id %}?year={{ year }}&edit=1#edit">✏️ تعديل</a>
-        {% if r.wa_message %}<a class="btn small" target="_blank" href="{{ r.wa_message }}">💬 تذكير</a>{% endif %}</td>
+        {% if r.family %}{% if r.family_first %}{% if r.wa_message %}<a class="btn small" target="_blank" href="{{ r.wa_message }}">💬 تذكير{% if r.family_others %} العائلة ({{ r.family.members|length }}){% endif %}</a>{% else %}<small class="muted">لا رقم واتساب</small>{% endif %}
+          {% if r.family_others %}<br><small class="muted">👪 رسالة واحدة تشمل: {% for o in r.family_others %}{{ o.full_name }} ({{ o.matricule }}){% if not forloop.last %}، {% endif %}{% endfor %} · المجموع {{ r.family.total }}</small>{% endif %}
+          {% else %}<small class="muted">👪 ضمن رسالة العائلة أعلاه</small>{% endif %}{% endif %}</td>
     </tr>
   {% empty %}<tr><td colspan="12" class="muted">لا يوجد تلاميذ هنا.</td></tr>
   {% endfor %}

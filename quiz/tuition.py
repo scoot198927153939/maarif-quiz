@@ -22,7 +22,7 @@ from .forms import StudentDetailsForm
 from .excel import HEADER_FILL, HEADER_FONT, _clean
 from .models import (
     STUDENT_ORDER, Classe, EveningGroup, Section, TuitionAccount, TuitionFee, TuitionPayment, TuitionVoidReceipt, TuitionYear, User,
-    is_free_matricule, tuition_school_year,
+    is_free_matricule, tuition_school_year, wa_link_for,
     tuition_second_half_date, tuition_year_range,
 )
 from .views import admin_required, xlsx_response
@@ -154,7 +154,7 @@ def _rows(year, section=None, students=None):
         qs = qs.exclude(section__isnull=True, classe__isnull=True, evening_records__isnull=False).distinct()
         if section:
             qs = qs.filter(section=section)
-        students = list(qs.select_related("section__classe", "classe").order_by("section__order", *STUDENT_ORDER))
+        students = list(qs.select_related("section__classe", "classe", "guardian").order_by("section__order", *STUDENT_ORDER))
     ids = [s.id for s in students]
     accounts = {a.student_id: a for a in TuitionAccount.objects.filter(year=year, student_id__in=ids)}
     paid = {}
@@ -229,13 +229,7 @@ def tuition_home(request):
         rows = [r for r in rows if r["extra"]]
     elif show in STATUS_LABELS:
         rows = [r for r in rows if r["status"] == show]
-    for r in rows:
-        st = r["student"]
-        if r["late"] and st.wa_link:
-            text = (f"السلام عليكم، نذكّركم بأن رسوم التسجيل السنوية للتلميذ(ة) {st.full_name} "
-                    f"({st.section.code if st.section else ''}، رقم القيد: {st.matricule}) لم تُسدَّد كاملة. "
-                    f"المبلغ المطلوب الآن: {r['late_amount']} أوقية. {SCHOOL}.")
-            r["wa_message"] = f"{st.wa_link}?text={quote(text)}"
+    _family_reminders(rows, rows if section is None else _rows(year, None))
     if request.GET.get("excel"):
         return _excel(rows, year, section, show if not q else "search", debt)
     fees = _fees()
@@ -251,6 +245,58 @@ def tuition_home(request):
         "levels": levels, "totals": totals, "debt": debt, "excel_query": urlencode({**params, "q": q, "excel": 1}),
         **_year_ctx(year),
     })
+
+
+def _phone_key(number):
+    digits = "".join(ch for ch in (number or "") if ch.isdigit())
+    if digits.startswith("00"):
+        digits = digits[2:]
+    if len(digits) == 11 and digits.startswith("222"):
+        digits = digits[3:]
+    return digits
+
+
+def _family_reminders(rows, all_rows):
+    """رسالة تذكير واحدة لكل وكيل تجمع كل أبنائه المتأخرين (حتى من أقسام أخرى).
+    التجميع بالوكيل المؤكَّد في «الوكلاء»، وإلا بنفس رقم الواتساب."""
+    groups = {}
+    for r in all_rows:
+        st = r["student"]
+        if not r["late"]:
+            continue
+        if st.guardian_id:
+            key = f"g{st.guardian_id}"
+        elif _phone_key(st.wa_number):
+            key = f"p{_phone_key(st.wa_number)}"
+        else:
+            key = f"s{st.id}"
+        groups.setdefault(key, []).append(r)
+    by_student = {}
+    for key, members in groups.items():
+        first = members[0]["student"]
+        number = (first.guardian.whatsapp if first.guardian_id and first.guardian.whatsapp else "") or first.wa_number
+        link = wa_link_for(_phone_key(number))
+        total = sum(m["late_amount"] for m in members)
+        lines = [f"- {m['student'].full_name} ({m['student'].section.code if m['student'].section else ''}، "
+                 f"رقم القيد: {m['student'].matricule}): المطلوب {m['due']}، المدفوع {m['paid']}، "
+                 f"المتبقي {m['remaining']} أوقية" for m in members]
+        who = "للتلميذ(ة)" if len(members) == 1 else "لأبنائكم"
+        text = (f"السلام عليكم، نذكّركم بأن رسوم التسجيل السنوية {who} لم تُسدَّد كاملة:\n" + "\n".join(lines)
+                + f"\nالمبلغ المطلوب الآن: {total} أوقية. {SCHOOL}.")
+        fam = {"key": key, "members": members, "total": total,
+               "link": f"{link}?text={quote(text)}" if link else ""}
+        for m in members:
+            by_student[m["student"].id] = fam
+    seen = set()
+    for r in rows:
+        fam = by_student.get(r["student"].id)
+        r["family"] = fam
+        if fam:
+            r["family_first"] = fam["key"] not in seen
+            r["family_others"] = [m["student"] for m in fam["members"] if m["student"].id != r["student"].id]
+            if r["family_first"]:
+                r["wa_message"] = fam["link"]
+                seen.add(fam["key"])
 
 
 def _debt(rows):
