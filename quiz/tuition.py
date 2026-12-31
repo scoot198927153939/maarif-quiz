@@ -20,7 +20,8 @@ from .evening import _parse_date
 from .forms import StudentDetailsForm
 from .excel import HEADER_FILL, HEADER_FONT, _clean
 from .models import (
-    STUDENT_ORDER, Classe, Section, TuitionAccount, TuitionFee, TuitionPayment, User, tuition_school_year,
+    STUDENT_ORDER, Classe, EveningGroup, Section, TuitionAccount, TuitionFee, TuitionPayment, TuitionVoidReceipt, User,
+    is_free_matricule, tuition_school_year,
     tuition_second_half_date, tuition_year_range,
 )
 from .views import admin_required, xlsx_response
@@ -38,8 +39,10 @@ STATUS_LABELS = {
     "nosection": "لم يُحدَّد قسمه",
     "withdrawn": "منسحب",
 }
-# خصومات مألوفة تُستنتج من المبلغ المدفوع (50% لا تُستنتج لأنها تشبه دفع النصف الأول)
-INFER_DISCOUNTS = [5, 10, 15, 20, 25, 30, 35, 40]
+# قاعدة المدير (2026-12-31): لا يُستنتج إلا خصم 10% لمن دفع المبلغ وينقصه 10% فقط عن استكماله.
+# أي نسبة أخرى لا تُضاف إلا إذا كتبها هو.
+INFER_DISCOUNTS = [10]
+VOID_MATRICULE = "4501"  # رقم القيد الذي يعني «وصل لاغٍ» في لائحة الوصولات
 
 
 def _year(request):
@@ -76,6 +79,8 @@ def _digits(value):
 def _summary(student, fee, account, paid, today, year):
     """حالة حساب التلميذ: المطلوب بعد الخصم، النصف الأول، المدفوع، المتبقي، والفرز."""
     discount = account.discount if account else 0
+    if is_free_matricule(student.matricule):
+        discount = 100
     due = due_after_discount(fee, discount)
     half = (due + 1) // 2
     refund = (paid if account.refund_all else account.refund_amount) if account and account.withdrawn_on else 0
@@ -378,11 +383,12 @@ def parse_list(text):
     for n, line in enumerate((text or "").splitlines(), start=1):
         cells = [c.strip() for c in line.split("\t")]
         cells = [c for c in cells if c]
-        if not cells or not _DATE_RE.match(cells[0]):
+        if not cells:
             continue
-        day = _parse_date(cells[0])
+        has_date = bool(_DATE_RE.match(cells[0]))
+        day = _parse_date(cells[0]) if has_date else None
         nums, name, section, pct = [], "", "", None
-        for c in cells[1:]:
+        for c in (cells[1:] if has_date else cells):
             if _PCT_RE.match(c):
                 pct = int(float(c.rstrip("% ").replace(",", ".")))
             elif _SECTION_RE.match(c):
@@ -391,10 +397,12 @@ def parse_list(text):
                 nums.append("".join(ch for ch in c if ch.isdigit()))
             else:
                 name = (name + " " + c).strip() if name else c
-        if day is None or len(nums) < 3:
+        if not has_date and len(nums) < 3:
+            continue  # سطر العناوين أو ملاحظة
+        if len(nums) < 3:
             errors.append(f"السطر {n}: يجب أن يكون فيه التاريخ ورقم الوصل والمبلغ ورقم القيد ({line.strip()[:60]}).")
             continue
-        rows.append({"line": n, "date": day.isoformat(), "receipt": nums[0], "amount": int(nums[1] or 0),
+        rows.append({"line": n, "date": day.isoformat() if day else "", "receipt": nums[0], "amount": int(nums[1] or 0),
                      "matricule": nums[2], "name": name, "section": section, "pct": pct})
     return rows, errors
 
@@ -428,17 +436,43 @@ def check_list(year, rows):
     users = {u.matricule: u for u in User.objects.filter(role=User.STUDENT, matricule__in=mats)
              .select_related("section__classe", "classe")}
     existing = {p.receipt_no: p for p in TuitionPayment.objects.filter(year=year).select_related("student")}
+    voids = {v.receipt_no: v for v in TuitionVoidReceipt.objects.filter(year=year)}
+    day_sections = {c.upper() for c in Section.objects.values_list("code", flat=True)}
+    evening_codes = {c.upper() for c in EveningGroup.objects.values_list("code", flat=True)}
     fees = _fees()
-    seen = {}
+    seen, seen_any = {}, {}
     students = {}
     for r in rows:
         r["errors"], r["warnings"], r["recorded"] = [], [], None
-        st = users.get(r["matricule"])
+        r["void"] = r["matricule"] == VOID_MATRICULE
+        r["evening"] = False
+        st = None if r["void"] else users.get(r["matricule"])
         r["student"] = st
-        day = _parse_date(r["date"])
+        day = _parse_date(r["date"]) if r["date"] else None
         r["day"] = day
+        if r["receipt"] in seen_any:
+            r["errors"].append(f"رقم الوصل مكرر في اللائحة (السطر {seen_any[r['receipt']]})")
+        seen_any.setdefault(r["receipt"], r["line"])
+        if r["void"]:
+            if r["amount"]:
+                r["warnings"].append(f"الوصل اللاغي قيمته دائماً 0؛ المبلغ {r['amount']} لن يُحسب")
+            if r["receipt"] in voids:
+                r["recorded"] = voids[r["receipt"]]
+            elif r["receipt"] in existing:
+                r["errors"].append(f"الوصل مسجّل كدفعة لـ {existing[r['receipt']].student.full_name}")
+            continue
+        sec = (r["section"] or "").upper()
+        evening_only = st is not None and not st.section_id and not st.classe_id
+        if (sec and sec not in day_sections and (sec in evening_codes or sec.endswith("CS"))) or evening_only:
+            r["evening"] = True
+            r["errors"].append(f"وصل الحصص المسائية ({r['section'] or 'حساب مسائي'}): لا يدخل في محاسبة الصباح")
+            continue
+        if day is None:
+            r["errors"].append("الوصل بلا تاريخ")
         if st is None:
-            r["errors"].append(f"لا يوجد في الموقع تلميذ برقم القيد {r['matricule']}")
+            hint = (f"؛ إن كان وصلاً لاغياً فرقم قيده {VOID_MATRICULE}"
+                    if not r["amount"] and r["name"] in ("", "0") else "")
+            r["errors"].append(f"لا يوجد في الموقع تلميذ برقم القيد {r['matricule']}{hint}")
         else:
             if not names_close(r["name"], st.full_name):
                 r["warnings"].append(f"الاسم في الموقع: {st.full_name}")
@@ -447,10 +481,8 @@ def check_list(year, rows):
                 r["warnings"].append(f"القسم في الموقع: {site_sec}")
         if day and not (start <= day <= end):
             r["warnings"].append(f"التاريخ خارج السنة الدراسية {year}-{year + 1}")
-        if r["amount"] and r["receipt"] in seen:
-            r["errors"].append(f"رقم الوصل مكرر في اللائحة (السطر {seen[r['receipt']]})")
-        elif r["amount"]:
-            seen[r["receipt"]] = r["line"]
+        if r["receipt"] in voids and r["amount"]:
+            r["errors"].append("الوصل مسجّل في الموقع كوصل لاغٍ")
         rec = existing.get(r["receipt"])
         if rec and r["amount"]:
             r["recorded"] = rec
@@ -477,17 +509,26 @@ def check_list(year, rows):
         total = info["list_total"] + others
         list_pct = max(info["pcts"]) if info["pcts"] else 0
         acc = accounts.get(sid)
-        note, discount = "", list_pct
+        notes, inferred, conflict = [], False, False
         if len(info["pcts"]) > 1:
-            note = f"نسب مختلفة في اللائحة: {', '.join(f'{p}%' for p in sorted(info['pcts']))}"
-        if not list_pct:
-            guess = infer_discount(fee, total) if fee else None
-            if guess:
-                discount, note = guess, f"مستنتج من المبلغ: {total} = {fee} − {guess}%"
-            elif acc and acc.discount:
-                discount, note = acc.discount, "الخصم المسجّل في الموقع"
-        info.update(total=total, list_pct=list_pct, discount=discount, note=note,
-                    current=acc.discount if acc else None, inferred=bool(not list_pct and discount and not acc))
+            notes.append(f"نسب مختلفة في اللائحة: {', '.join(f'{p}%' for p in sorted(info['pcts']))}")
+        # النسبة المحفوظة (من لائحة التلاميذ) لا تتغيّر بصمت؛ الاختلاف يظهر تنبيهاً
+        if acc is not None:
+            discount = acc.discount
+            if list_pct and list_pct != acc.discount:
+                conflict = True
+                notes.append(f"اللائحة تقول {list_pct}% والمحفوظ {acc.discount}%: بقي المحفوظ، غيّره هنا إن لزم")
+        else:
+            discount = list_pct
+        if is_free_matricule(info["student"].matricule):
+            discount, conflict = 100, False
+            notes = [n for n in notes if not n.startswith("اللائحة تقول")]
+            notes.append("رقم القيد بين 1801 و1899: مجاني 100%")
+        elif not discount and not list_pct and fee and infer_discount(fee, total):
+            discount, inferred = 10, True
+            notes.append(f"خصم 10%: دفع {total} من {fee} وينقصه 10% فقط")
+        info.update(total=total, list_pct=list_pct, discount=discount, note=" · ".join(notes),
+                    current=acc.discount if acc else None, inferred=inferred, conflict=conflict)
         due = due_after_discount(fee, discount)
         info["due"] = due
         info["warn"] = ""
@@ -514,9 +555,21 @@ def tuition_bulk(request):
             messages.error(request, "انتهت المعاينة. الصق اللائحة مرة أخرى.")
             return redirect(here)
         rows, students = check_list(year, saved["rows"])
-        created, skipped, discounts = 0, [], 0
+        created, skipped, discounts, n_void, n_evening = 0, [], 0, 0, 0
         with transaction.atomic():
             for r in rows:
+                if r["void"] and r["recorded"] is None and not r["errors"]:
+                    if request.POST.get(f"skip_{r['line']}"):
+                        skipped.append(f"{r['receipt']} (تركته)")
+                        continue
+                    TuitionVoidReceipt.objects.create(year=year, receipt_no=r["receipt"], day=r["day"],
+                                                      recorded_by=request.user)
+                    n_void += 1
+                    continue
+                if r["void"] or r["evening"]:
+                    if r["evening"]:
+                        n_evening += 1
+                    continue
                 if not r["amount"] or r["recorded"] is not None:
                     continue
                 if r["errors"]:
@@ -539,7 +592,8 @@ def tuition_bulk(request):
                     acc.save(update_fields=["discount", "updated_at"])
                     discounts += 1
         request.session.pop(BULK_KEY, None)
-        messages.success(request, f"سُجّل {created} وصل، وحُفظ خصم {discounts} تلميذ.")
+        messages.success(request, f"سُجّل {created} وصل و{n_void} وصل لاغٍ، وحُفظ خصم {discounts} تلميذ"
+                                  + (f"، وتُرك {n_evening} وصل للحصص المسائية." if n_evening else "."))
         if skipped:
             messages.warning(request, "لم تُسجَّل: " + "؛ ".join(skipped[:80]))
         return redirect(f"{reverse('tuition_home')}?year={year}&show=all")
@@ -557,16 +611,20 @@ def tuition_bulk(request):
     if saved:
         rows, students = check_list(year, saved["rows"])
         st_list = sorted(students.values(), key=lambda i: (not (i["warn"] or i["note"]), i["student"].matricule or ""))
-        new = [r for r in rows if r["amount"] and r["recorded"] is None]
+        new = [r for r in rows if r["amount"] and r["recorded"] is None and not r["void"]]
         ctx.update(
             rows=rows, students=st_list,
-            n_new=sum(1 for r in new if not r["errors"]), n_bad=sum(1 for r in rows if r["errors"]),
+            n_new=sum(1 for r in new if not r["errors"]), n_bad=sum(1 for r in rows if r["errors"] and not r["evening"]),
             n_recorded=sum(1 for r in rows if r["recorded"] is not None),
-            n_zero=sum(1 for r in rows if not r["amount"]),
+            n_zero=sum(1 for r in rows if not r["amount"] and not r["void"]),
+            n_void=sum(1 for r in rows if r["void"] and r["recorded"] is None and not r["errors"]),
+            n_void_rec=sum(1 for r in rows if r["void"] and r["recorded"] is not None),
+            n_evening=sum(1 for r in rows if r["evening"]),
+            n_conflict=sum(1 for i in st_list if i.get("conflict")),
             n_warn=sum(1 for r in rows if r["warnings"]),
             n_inferred=sum(1 for i in st_list if i["inferred"]),
             n_over=sum(1 for i in st_list if i["warn"]),
-            total_list=sum(r["amount"] for r in rows),
+            total_list=sum(r["amount"] for r in rows if not r["void"] and not r["evening"]),
         )
     return render(request, "quiz/tuition/bulk.html", ctx)
 
@@ -580,4 +638,5 @@ def tuition_search(request):
         results = list(TuitionPayment.objects.filter(
             Q(receipt_no__iexact=q) | Q(student__matricule=q) | Q(student__full_name__icontains=q))
             .select_related("student__section").order_by("-year", "-paid_on", "-id")[:200])
-    return render(request, "quiz/tuition/search.html", {"q": q, "results": results})
+    voids = list(TuitionVoidReceipt.objects.filter(receipt_no__iexact=q).order_by("-year")) if q else []
+    return render(request, "quiz/tuition/search.html", {"q": q, "results": results, "voids": voids})

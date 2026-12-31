@@ -2083,7 +2083,7 @@ class TuitionTests(TestCase):
                 "29/09/2026\t\t3151\t0\t1801\tغير موجود\t3AS2\t100%\n")
         self.client.post(url, {"text": text, "year": "2026"})
         resp = self.client.get(url)
-        self.assertContains(resp, "مستنتج من المبلغ")
+        self.assertContains(resp, "خصم 10%: دفع 36000 من 40000")
         self.assertContains(resp, "لا يوجد في الموقع تلميذ برقم القيد 1801")
         disc = {f"disc_{s.id}": v for s, v in ((self.a, "10"), (self.b, "0"), (self.c, "10"))}
         self.client.post(url, {"step": "apply", "year": "2026", **disc})
@@ -2144,6 +2144,54 @@ class TuitionTests(TestCase):
         self.assertEqual(resp.context["rows"][0]["refund"], 73000)
         self.assertEqual(self.client.get(reverse("tuition_home") + "?year=2026&show=late&excel=1").status_code, 200)
         self.assertContains(self.client.get(reverse("tuition_search") + "?q=3410"), "3410")
+
+
+class TuitionVoidRulesTests(TestCase):
+    def setUp(self):
+        from .models import EveningGroup, Section
+        self.admin = User.objects.create_user("boss", password="x", role=User.ADMIN)
+        s4 = Section.objects.get(code="4AS1")
+        mk = lambda m, s=s4: User.objects.create_user(m, password="x", role=User.STUDENT, matricule=m,
+                                                       full_name="تلميذ " + m, section=s)
+        self.a, self.b, self.c, self.free = mk("1006"), mk("1007"), mk("1008"), mk("1844")
+        self.ev = User.objects.create_user("2005", password="x", role=User.STUDENT, matricule="2005", full_name="مسائي")
+        EveningGroup.objects.get_or_create(code="7SNCS")
+        from .models import TuitionAccount
+        TuitionAccount.objects.create(student=self.b, year=2026, discount=20)
+        self.client.force_login(self.admin)
+
+    def test_void_evening_discounts_free(self):
+        from .models import TuitionAccount, TuitionPayment, TuitionVoidReceipt
+        url = reverse("tuition_bulk") + "?year=2026"
+        text = ("17/09/2026\t3106\t30 000\t1006\tتلميذ 1006\t4AS1\t0%\n"     # 75%: no inference
+                "17/09/2026\t3107\t32 000\t1007\tتلميذ 1007\t4AS1\t10%\n"    # saved 20% kept, flagged
+                "17/09/2026\t3108\t36 000\t1008\tتلميذ 1008\t4AS1\t0%\n"     # 90%: 10%
+                "17/09/2026\t3109\t0\t1844\tتلميذ 1844\t4AS1\t\n"            # free range
+                "18/09/2026\t3562\t5 000\t4501\tلاغي\t\t\n"
+                "\t3732\t0\t4501\tلاغي\t\t\n"
+                "15/12/2026\t3751\t3 000\t2005\tمسائي\t7SNCS\t\n")
+        self.client.post(url, {"text": text, "year": "2026"})
+        resp = self.client.get(url)
+        st = {i["student"].matricule: i for i in resp.context["students"]}
+        self.assertEqual(st["1006"]["discount"], 0)
+        self.assertEqual(st["1007"]["discount"], 20)
+        self.assertTrue(st["1007"]["conflict"])
+        self.assertEqual(st["1008"]["discount"], 10)
+        self.assertEqual(st["1844"]["discount"], 100)
+        self.assertEqual(resp.context["n_void"], 2)
+        self.assertEqual(resp.context["n_evening"], 1)
+        self.assertContains(resp, "وصل الحصص المسائية")
+        disc = {f"disc_{i['student'].id}": str(i["discount"]) for i in resp.context["students"]}
+        self.client.post(url, {"step": "apply", "year": "2026", **disc})
+        self.assertEqual(set(TuitionPayment.objects.values_list("receipt_no", flat=True)), {"3106", "3107", "3108"})
+        self.assertEqual(set(TuitionVoidReceipt.objects.values_list("receipt_no", flat=True)), {"3562", "3732"})
+        self.assertEqual(TuitionAccount.objects.get(student=self.b).discount, 20)
+        self.assertEqual(TuitionAccount.objects.get(student=self.c).discount, 10)
+        self.assertContains(self.client.get(reverse("tuition_search") + "?q=3562"), "وصل لاغٍ")
+        from .tuition import _summary
+        import datetime
+        s = _summary(self.free, 40000, None, 0, datetime.date(2026, 12, 30), 2026)
+        self.assertEqual(s["due"], 0)
 
 
 class TuitionStudentsImportTests(TestCase):
