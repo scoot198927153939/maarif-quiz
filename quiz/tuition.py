@@ -584,6 +584,8 @@ def tuition_bulk(request):
                 created += 1
             for sid, info in students.items():
                 raw = _digits(request.POST.get(f"disc_{sid}"))
+                if request.POST.get(f"use_list_{sid}") and info.get("list_pct") is not None:
+                    raw = str(info["list_pct"])  # اختار المدير نسبة اللائحة بدل المحفوظة
                 if raw == "" or int(raw) > 100:
                     continue
                 acc, _ = TuitionAccount.objects.get_or_create(student_id=sid, year=year)

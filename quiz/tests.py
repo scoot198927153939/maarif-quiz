@@ -2187,6 +2187,11 @@ class TuitionVoidRulesTests(TestCase):
         self.assertEqual(set(TuitionPayment.objects.values_list("receipt_no", flat=True)), {"3106", "3107", "3108"})
         self.assertEqual(set(TuitionVoidReceipt.objects.values_list("receipt_no", flat=True)), {"3562", "3732"})
         self.assertEqual(TuitionAccount.objects.get(student=self.b).discount, 20)
+        # اختيار صريح لنسبة اللائحة يغيّر المحفوظ
+        self.client.post(url, {"text": "17/09/2026\t3110\t4 000\t1007\tتلميذ 1007\t4AS1\t10%\n", "year": "2026"})
+        self.assertContains(self.client.get(url), "اعتمد نسبة اللائحة (10%)")
+        self.client.post(url, {"step": "apply", "year": "2026", f"disc_{self.b.id}": "20", f"use_list_{self.b.id}": "1"})
+        self.assertEqual(TuitionAccount.objects.get(student=self.b).discount, 10)
         self.assertEqual(TuitionAccount.objects.get(student=self.c).discount, 10)
         self.assertContains(self.client.get(reverse("tuition_search") + "?q=3562"), "وصل لاغٍ")
         from .tuition import _summary

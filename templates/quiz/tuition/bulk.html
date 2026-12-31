@@ -44,7 +44,8 @@
           <td><input type="number" name="disc_{{ i.student.id }}" min="0" max="100" value="{{ i.discount }}" style="width:4.5rem;{% if i.inferred %}background:#ffe9b3;font-weight:700{% endif %}"></td>
           <td>{{ i.due }}</td>
           <td>{% if i.note %}<small>{{ i.note }}</small>{% endif %}{% if i.warn %}<br><small style="color:#b42318">⚠️ {{ i.warn }}</small>{% endif %}
-            {% if i.current is not None and i.current != i.discount %}<br><small class="warn-text">الخصم الحالي في الموقع: {{ i.current }}%</small>{% endif %}</td>
+            {% if i.current is not None and i.current != i.discount %}<br><small class="warn-text">الخصم الحالي في الموقع: {{ i.current }}%</small>{% endif %}
+            {% if i.conflict %}<br><label style="white-space:nowrap"><input type="checkbox" name="use_list_{{ i.student.id }}" value="1"> اعتمد نسبة اللائحة ({{ i.list_pct }}%)</label>{% endif %}</td>
         </tr>
       {% endfor %}
       </tbody>
