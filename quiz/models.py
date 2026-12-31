@@ -1164,16 +1164,22 @@ TUITION_DEFAULT_FEES = {
 TUITION_SECOND_HALF_MONTH = 2  # النصف الثاني يُسدَّد في شهر فبراير
 
 
+# قرار المدير (2026-12-31): السنة الدراسية من 1 أكتوبر إلى 1 أكتوبر التالي (2026-2027: 01/10/2026 → 01/10/2027).
+TUITION_YEAR_START = (10, 1)  # (الشهر، اليوم)
+
+
 def tuition_school_year(day=None):
-    """سنة بداية السنة الدراسية للرسوم الصباحية: التسجيل يبدأ في يوليو."""
+    """السنة الدراسية الجارية للرسوم الصباحية (سنة بدايتها). تتغيّر في 1 أكتوبر.
+    التسجيل المبكر للسنة القادمة يُدخل بفتح السنة التالية في الصفحة، لا بتاريخ الوصل."""
     day = day or timezone.localdate()
-    return day.year if day.month >= 7 else day.year - 1
+    return day.year if (day.month, day.day) >= TUITION_YEAR_START else day.year - 1
 
 
 def tuition_year_range(year):
-    """(أول يوم، آخر يوم) للسنة الدراسية: من 1 يوليو إلى 30 يونيو."""
+    """(أول يوم، آخر يوم) للسنة الدراسية: من 1 أكتوبر إلى 30 سبتمبر."""
     import datetime
-    return datetime.date(year, 7, 1), datetime.date(year + 1, 6, 30)
+    start = datetime.date(year, *TUITION_YEAR_START)
+    return start, datetime.date(year + 1, *TUITION_YEAR_START) - datetime.timedelta(days=1)
 
 
 def tuition_second_half_date(year):

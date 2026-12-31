@@ -55,7 +55,8 @@ def _year(request):
 
 def _year_ctx(year):
     return {"year": year, "year_label": f"{year}-{year + 1}", "prev_year": year - 1, "next_year": year + 1,
-            "second_half_date": tuition_second_half_date(year)}
+            "second_half_date": tuition_second_half_date(year),
+            "year_start": tuition_year_range(year)[0], "year_end": tuition_year_range(year + 1)[0]}
 
 
 def _fees():
@@ -537,7 +538,7 @@ def check_list(year, rows):
             site_sec = st.section.code if st.section else ""
             if r["section"] and site_sec and r["section"] != site_sec.upper():
                 r["warnings"].append(f"القسم في الموقع: {site_sec}")
-        if day and not (start <= day <= end):
+        if day and not (start.replace(month=6, day=1) <= day <= end):  # التسجيل يبدأ في الصيف قبل أكتوبر
             r["warnings"].append(f"التاريخ خارج السنة الدراسية {year}-{year + 1}")
         if r["receipt"] in voids and r["amount"]:
             r["errors"].append("الوصل مسجّل في الموقع كوصل لاغٍ")

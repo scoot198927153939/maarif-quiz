@@ -11,6 +11,7 @@
 {% block content %}
 <div class="page-head">
   <h1>💰 محاسبة الحصص الصباحية · <span dir="ltr">{{ year_label }}</span></h1>
+  <small class="muted d-block">السنة الدراسية من <span dir="ltr">{{ year_start|date:"d/m/Y" }}</span> إلى <span dir="ltr">{{ year_end|date:"d/m/Y" }}</span> · الدفعة الثانية والأخيرة مطلوبة من <span dir="ltr">{{ second_half_date|date:"d/m/Y" }}</span></small>
   <div class="actions"><a class="btn" href="?year={{ prev_year }}">→ <span dir="ltr">{{ prev_year }}-{{ year }}</span></a>
     <a class="btn" href="?year={{ next_year }}"><span dir="ltr">{{ next_year }}-{{ next_year|add:1 }}</span> ←</a></div>
 </div>
