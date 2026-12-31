@@ -1290,3 +1290,79 @@ class TuitionYear(models.Model):
 
     def __str__(self):
         return f"{self.year}-{self.year + 1}"
+
+
+# ───────────── الصندوق (المداخيل والمصاريف) ─────────────
+
+CASH_IN = "in"          # مدخول (Credit)
+CASH_OUT = "out"        # مصروف (Debit)
+CASH_BANK_OUT = "wd"    # سحب من البنك إلى الصندوق (Retrait)
+CASH_BANK_IN = "dep"    # إيداع من الصندوق في البنك (Versmt B)
+CASH_KIND_CHOICES = [
+    (CASH_OUT, "مصروف"),
+    (CASH_IN, "مدخول آخر"),
+    (CASH_BANK_OUT, "سحب من البنك (يدخل الصندوق)"),
+    (CASH_BANK_IN, "إيداع في البنك (يخرج من الصندوق)"),
+]
+CASH_PLUS = {CASH_IN, CASH_BANK_OUT}
+# حساب «الدخل اليومي من الأوصال» في ملف الصندوق: يُحسب في التطبيق من وصولات الصباح والمساء، فلا يُكتب يدوياً.
+CASH_RECEIPTS_CODE = "5501"
+
+
+class CashAccount(models.Model):
+    """حساب من دليل حسابات الصندوق (ListeCaisse): رمز واسم ونوع الحركة المعتاد."""
+
+    code = models.CharField("الرمز", max_length=20, unique=True)
+    name = models.CharField("الاسم", max_length=150)
+    default_kind = models.CharField("النوع المعتاد", max_length=3, choices=CASH_KIND_CHOICES, default=CASH_OUT)
+    active = models.BooleanField("يظهر في القائمة", default=True)
+
+    class Meta:
+        ordering = ["code"]
+        verbose_name = "حساب الصندوق"
+        verbose_name_plural = "دليل حسابات الصندوق"
+
+    def __str__(self):
+        return f"{self.code} — {self.name}"
+
+
+class CashEntry(models.Model):
+    """سطر في يومية الصندوق (Brouillard de caisse)."""
+
+    date = models.DateField("التاريخ", default=timezone.localdate)
+    account = models.ForeignKey(CashAccount, on_delete=models.PROTECT, related_name="entries", verbose_name="الحساب")
+    kind = models.CharField("النوع", max_length=3, choices=CASH_KIND_CHOICES, default=CASH_OUT)
+    amount = models.PositiveIntegerField("المبلغ", validators=[MinValueValidator(1)])
+    note = models.CharField("ملاحظة", max_length=255, blank=True)
+    imported = models.BooleanField("مستورد من ملف Excel", default=False)
+    recorded_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["date", "id"]
+        verbose_name = "حركة صندوق"
+        verbose_name_plural = "يومية الصندوق"
+
+    def __str__(self):
+        return f"{self.date} · {self.account.code} · {self.amount}"
+
+    @property
+    def signed(self):
+        return self.amount if self.kind in CASH_PLUS else -self.amount
+
+
+class CashSettings(models.Model):
+    """إعدادات الصندوق (سطر واحد): من أي تاريخ تُحسب وصولات الصباح والمساء مدخولاً للصندوق."""
+
+    receipts_from = models.DateField("حساب الوصولات ابتداءً من", null=True, blank=True)
+    include_morning = models.BooleanField("وصولات الصباح تدخل الصندوق", default=True)
+    include_evening = models.BooleanField("وصولات المساء تدخل الصندوق", default=True)
+
+    class Meta:
+        verbose_name = "إعدادات الصندوق"
+        verbose_name_plural = "إعدادات الصندوق"
+
+    @classmethod
+    def get(cls):
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
