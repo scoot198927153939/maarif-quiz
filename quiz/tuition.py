@@ -35,6 +35,7 @@ STATUS_LABELS = {
     "done": "سدّد كل المبلغ",
     "free": "معفى (خصم 100%)",
     "nofee": "لم تُحدَّد رسوم مستواه",
+    "nosection": "لم يُحدَّد قسمه",
     "withdrawn": "منسحب",
 }
 # خصومات مألوفة تُستنتج من المبلغ المدفوع (50% لا تُستنتج لأنها تشبه دفع النصف الأول)
@@ -80,6 +81,8 @@ def _summary(student, fee, account, paid, today, year):
     refund = (paid if account.refund_all else account.refund_amount) if account and account.withdrawn_on else 0
     if account and account.withdrawn_on:
         status = "withdrawn"
+    elif not _level_id(student):
+        status = "nosection"
     elif not fee:
         status = "nofee"
     elif due == 0:
@@ -102,8 +105,8 @@ def _summary(student, fee, account, paid, today, year):
     return {
         "student": student, "account": account, "fee": fee, "discount": discount, "due": due, "half": half,
         "paid": paid, "refund": refund, "net": paid - refund,
-        "remaining": max(0, due - paid) if status not in ("withdrawn", "nofee") else 0,
-        "extra": max(0, paid - due) if status not in ("withdrawn", "nofee") else 0,
+        "remaining": max(0, due - paid) if status not in ("withdrawn", "nofee", "nosection") else 0,
+        "extra": max(0, paid - due) if status not in ("withdrawn", "nofee", "nosection") else 0,
         "status": status, "status_label": STATUS_LABELS[status], "late_amount": max(0, late_amount),
         "late": late_amount > 0,
     }
@@ -115,6 +118,8 @@ def _rows(year, section=None, students=None):
     acc_ids = TuitionAccount.objects.filter(year=year, withdrawn_on__isnull=False).values("student_id")
     if students is None:
         qs = User.objects.filter(role=User.STUDENT).filter(Q(is_active=True) | Q(id__in=pay_ids) | Q(id__in=acc_ids))
+        # حسابات الحصص المسائية فقط (بلا قسم ولا مستوى في المدرسة الصباحية) ليست من المحاسبة الصباحية
+        qs = qs.exclude(section__isnull=True, classe__isnull=True, evening_records__isnull=False).distinct()
         if section:
             qs = qs.filter(section=section)
         students = list(qs.select_related("section__classe", "classe").order_by("section__order", *STUDENT_ORDER))
@@ -191,7 +196,7 @@ def tuition_home(request):
     levels = [{"classe": c, "fee": fees.get(c.id, 0)} for c in Classe.objects.all()]
     totals = {k: sum(r[k] for r in rows) for k in ("due", "paid", "remaining", "late_amount", "refund")}
     tabs = [("late", "⏰ المتأخرون", n_late)] + [(k, v, counts[k]) for k, v in STATUS_LABELS.items()
-                                                 if k != "nofee" or counts[k]] + [("all", "الكل", sum(counts.values()))]
+                                                 if k not in ("nofee", "nosection") or counts[k]] + [("all", "الكل", sum(counts.values()))]
     params = {"year": year, "show": show}
     if section:
         params["section"] = section.id

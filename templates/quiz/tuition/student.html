@@ -29,7 +29,7 @@
     {% if s.extra %}<div style="background:#fff8e8">زيادة على المطلوب<b>{{ s.extra }}</b></div>{% endif %}
     {% if s.status == "withdrawn" %}<div style="background:#ececec">أُرجع له<b>{{ s.refund }}</b></div>{% endif %}
   </div>
-  {% if not s.fee %}<p class="warn-text">لم تُحدَّد رسوم مستواه. حدّدها في صفحة الحسابات.</p>{% endif %}
+  {% if s.status == "nosection" %}<p class="warn-text">لم يُحدَّد قسمه. اختر قسمه في «تعديل بيانات التلميذ».</p>{% elif not s.fee %}<p class="warn-text">لم تُحدَّد رسوم مستواه. حدّدها في صفحة الحسابات.</p>{% endif %}
   {% if student.name_latin or student.nni or student.rim or student.birth_date or student.birth_place %}<p style="margin-bottom:0">
     {% if student.name_latin %}<span dir="ltr">{{ student.name_latin }}</span> · {% endif %}{% if student.nni %}NNI: <span dir="ltr">{{ student.nni }}</span> · {% endif %}{% if student.rim %}RIM: <span dir="ltr">{{ student.rim }}</span> · {% endif %}{% if student.birth_date %}مولود في <span dir="ltr">{{ student.birth_date|date:"d/m/Y" }}</span>{% endif %}{% if student.birth_place %} في {{ student.birth_place }}{% endif %}</p>{% endif %}
   {% if student.wa_link %}<p style="margin-bottom:0">الواتساب: <a href="{{ student.wa_link }}" target="_blank" dir="ltr">{{ student.wa_number }}</a></p>{% endif %}
