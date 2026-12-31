@@ -2093,7 +2093,24 @@ class TuitionTests(TestCase):
         rows = {r["student"].matricule: r for r in resp.context["rows"]}
         self.assertEqual(rows["1006"]["status"], "done")
         self.assertEqual(rows["1003"]["status"], "first")  # 20000 < 24500
+        # بداية الدفعة الثانية يحدّدها المدير لكل سنة (2026: 31/12/2026)؛ قبلها يُطالب بالنصف فقط
+        from .models import TuitionYear
+        import datetime
+        self.client.post(reverse("tuition_home") + "?year=2026", {"year": "2026", "save_second": "1",
+                                                                  "second_half_from": "2027-02-01"})
+        self.assertEqual(TuitionYear.objects.get(year=2026).second_half_from, datetime.date(2027, 2, 1))
+        resp = self.client.get(reverse("tuition_home") + "?year=2026&show=all")
+        rows = {r["student"].matricule: r for r in resp.context["rows"]}
         self.assertEqual(rows["1003"]["late_amount"], 4500)
+        self.client.post(reverse("tuition_home") + "?year=2026", {"year": "2026", "save_second": "1",
+                                                                  "second_half_from": "2026-09-01"})
+        resp = self.client.get(reverse("tuition_home") + "?year=2026&show=all")
+        rows = {r["student"].matricule: r for r in resp.context["rows"]}
+        self.assertEqual(rows["1003"]["late_amount"], 29000)  # كل المتبقي
+        d = resp.context["debt"]
+        self.assertEqual((d["none_n"], d["part_n"], d["part_sum"]), (0, 1, 29000))
+        self.assertContains(resp, "بقي عليهم جزء (الدفعة الثانية)")
+        self.assertEqual(self.client.get(reverse("tuition_home") + "?year=2026&show=late&excel=1").status_code, 200)
 
     def test_second_half_and_none(self):
         from .tuition import _summary

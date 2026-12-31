@@ -21,7 +21,7 @@ from .evening import _parse_date
 from .forms import StudentDetailsForm
 from .excel import HEADER_FILL, HEADER_FONT, _clean
 from .models import (
-    STUDENT_ORDER, Classe, EveningGroup, Section, TuitionAccount, TuitionFee, TuitionPayment, TuitionVoidReceipt, User,
+    STUDENT_ORDER, Classe, EveningGroup, Section, TuitionAccount, TuitionFee, TuitionPayment, TuitionVoidReceipt, TuitionYear, User,
     is_free_matricule, tuition_school_year,
     tuition_second_half_date, tuition_year_range,
 )
@@ -102,7 +102,7 @@ def _digits(value):
     return "".join(ch for ch in _clean(value) if ch.isdigit())
 
 
-def _summary(student, fee, account, paid, today, year):
+def _summary(student, fee, account, paid, today, year, second_from=None):
     """حالة حساب التلميذ: المطلوب بعد الخصم، النصف الأول، المدفوع، المتبقي، والفرز."""
     discount = norm_pct(account.discount) if account else 0
     if is_free_matricule(student.matricule):
@@ -126,7 +126,7 @@ def _summary(student, fee, account, paid, today, year):
         status = "first"
     else:
         status = "second"
-    second_due = today >= tuition_second_half_date(year)
+    second_due = today >= (second_from or tuition_second_half_date(year))
     if status in ("none", "first"):
         late_amount = (due if second_due else half) - paid
     elif status == "second" and second_due:
@@ -161,7 +161,8 @@ def _rows(year, section=None, students=None):
         paid[p.student_id] = paid.get(p.student_id, 0) + p.amount
     fees = _fees()
     today = timezone.localdate()
-    return [_summary(s, fees.get(_level_id(s), 0), accounts.get(s.id), paid.get(s.id, 0), today, year)
+    second_from = tuition_second_half_date(year)
+    return [_summary(s, fees.get(_level_id(s), 0), accounts.get(s.id), paid.get(s.id, 0), today, year, second_from)
             for s in students]
 
 
@@ -196,6 +197,15 @@ def tuition_home(request):
                 changed.append(f"{c.code}: {fee.amount}")
         messages.success(request, "تم حفظ الرسوم" + (f" ({'، '.join(changed)})." if changed else " (لا تغيير)."))
         return redirect(f"{reverse('tuition_home')}?year={year}")
+    if request.method == "POST" and "save_second" in request.POST:
+        from .evening import _parse_date
+        day = _parse_date(request.POST.get("second_half_from"))
+        if day is None:
+            messages.error(request, "التاريخ غير مفهوم.")
+        else:
+            TuitionYear.objects.update_or_create(year=year, defaults={"second_half_from": day})
+            messages.success(request, f"الدفعة الثانية مطلوبة من {day:%d/%m/%Y}: من لم يكمل يُطالب بكل المتبقي.")
+        return redirect(f"{reverse('tuition_home')}?year={year}")
 
     sections = list(Section.objects.select_related("classe"))
     section = next((s for s in sections if str(s.id) == request.GET.get("section")), None)
@@ -207,6 +217,7 @@ def tuition_home(request):
         counts[r["status"]] += 1
     n_late = sum(1 for r in rows if r["late"])
     n_extra = sum(1 for r in rows if r["extra"])
+    debt = _debt(rows)  # يحسب على كل تلاميذ القسم المختار، لا على التبويب فقط
     if q:
         rec_ids = set(TuitionPayment.objects.filter(year=year, receipt_no__iexact=q).values_list("student_id", flat=True))
         rows = [r for r in rows if r["student"].id in rec_ids or r["student"].matricule == q
@@ -225,7 +236,7 @@ def tuition_home(request):
                     f"المبلغ المطلوب الآن: {r['late_amount']} أوقية. {SCHOOL}.")
             r["wa_message"] = f"{st.wa_link}?text={quote(text)}"
     if request.GET.get("excel"):
-        return _excel(rows, year, section, show if not q else "search")
+        return _excel(rows, year, section, show if not q else "search", debt)
     fees = _fees()
     levels = [{"classe": c, "fee": fees.get(c.id, 0)} for c in Classe.objects.all()]
     totals = {k: sum(r[k] for r in rows) for k in ("due", "paid", "remaining", "late_amount", "refund", "extra")}
@@ -236,12 +247,22 @@ def tuition_home(request):
         params["section"] = section.id
     return render(request, "quiz/tuition/home.html", {
         "rows": rows, "sections": sections, "section": section, "show": show, "q": q, "tabs": tabs,
-        "levels": levels, "totals": totals, "excel_query": urlencode({**params, "q": q, "excel": 1}),
+        "levels": levels, "totals": totals, "debt": debt, "excel_query": urlencode({**params, "q": q, "excel": 1}),
         **_year_ctx(year),
     })
 
 
-def _excel(rows, year, section, show):
+def _debt(rows):
+    """مجموعا المدير: من لم يسدد شيئاً، ومن سدّد بعضاً وبقي عليه (الدفعة الثانية)."""
+    none = [r for r in rows if r["status"] == "none"]
+    part = [r for r in rows if r["status"] in ("first", "second")]
+    d = {"none_n": len(none), "none_sum": sum(r["remaining"] for r in none),
+         "part_n": len(part), "part_sum": sum(r["remaining"] for r in part)}
+    d["all_n"], d["all_sum"] = d["none_n"] + d["part_n"], d["none_sum"] + d["part_sum"]
+    return d
+
+
+def _excel(rows, year, section, show, debt=None):
     wb = Workbook()
     ws = wb.active
     ws.title = "الحسابات"
@@ -260,6 +281,13 @@ def _excel(rows, year, section, show):
     ws.append(["", "المجموع", "", "", "", sum(r["due"] for r in rows), "", sum(r["paid"] for r in rows),
                sum(r["remaining"] for r in rows), sum(r["late_amount"] for r in rows), "", sum(r["refund"] for r in rows)])
     ws.cell(ws.max_row, 2).font = Font(bold=True)
+    if debt:
+        ws.append([])
+        for label, n, total in (("لم يسددوا شيئاً", debt["none_n"], debt["none_sum"]),
+                                ("بقي عليهم جزء (الدفعة الثانية)", debt["part_n"], debt["part_sum"]),
+                                ("المجموع", debt["all_n"], debt["all_sum"])):
+            ws.append(["", label, f"{n} تلميذ", "", "", "", "", "", total])
+            ws.cell(ws.max_row, 2).font = Font(bold=True)
     for col, w in zip("ABCDEFGHIJKLM", [10, 34, 8, 9, 8, 10, 10, 10, 10, 12, 20, 10, 14]):
         ws.column_dimensions[col].width = w
     for row in ws.iter_rows(min_row=2):

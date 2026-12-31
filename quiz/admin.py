@@ -91,9 +91,10 @@ class VideoAdmin(admin.ModelAdmin):
     list_filter = ("classe", "subject")
 
 
-from .models import TuitionAccount, TuitionFee, TuitionPayment, TuitionVoidReceipt  # noqa: E402
+from .models import TuitionAccount, TuitionFee, TuitionPayment, TuitionVoidReceipt, TuitionYear  # noqa: E402
 
 admin.site.register(TuitionFee)
 admin.site.register(TuitionAccount)
 admin.site.register(TuitionPayment)
 admin.site.register(TuitionVoidReceipt)
+admin.site.register(TuitionYear)
