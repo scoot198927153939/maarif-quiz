@@ -372,7 +372,7 @@ def tuition_payment_delete(request, pk):
 
 _DATE_RE = re.compile(r"^\d{1,2}[/.\-]\d{1,2}[/.\-]\d{2,4}$")
 _PCT_RE = re.compile(r"^\d{1,3}(?:[.,]\d+)?\s*%$")
-_SECTION_RE = re.compile(r"^\d[A-Za-z]{2}\d?$")
+_SECTION_RE = re.compile(r"^\d[A-Za-z]{2}(\d|[A-Za-z]{2,4})?$")  # 4AS1، 6AF، ومجموعات المساء مثل 7SNCS
 _NUM_RE = re.compile(r"^[\d\s\u00a0\u202f,.]+$")
 
 

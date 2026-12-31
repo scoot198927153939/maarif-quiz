@@ -2169,7 +2169,8 @@ class TuitionVoidRulesTests(TestCase):
                 "17/09/2026\t3109\t0\t1844\tتلميذ 1844\t4AS1\t\n"            # free range
                 "18/09/2026\t3562\t5 000\t4501\tلاغي\t\t\n"
                 "\t3732\t0\t4501\tلاغي\t\t\n"
-                "15/12/2026\t3751\t3 000\t2005\tمسائي\t7SNCS\t\n")
+                "15/12/2026\t3751\t3 000\t2005\tمسائي\t7SNCS\t\n"
+                "15/12/2026\t3752\t3 000\t2099\tغير موجود\t7SNCS\t0%\n")
         self.client.post(url, {"text": text, "year": "2026"})
         resp = self.client.get(url)
         st = {i["student"].matricule: i for i in resp.context["students"]}
@@ -2179,7 +2180,7 @@ class TuitionVoidRulesTests(TestCase):
         self.assertEqual(st["1008"]["discount"], 10)
         self.assertEqual(st["1844"]["discount"], 100)
         self.assertEqual(resp.context["n_void"], 2)
-        self.assertEqual(resp.context["n_evening"], 1)
+        self.assertEqual(resp.context["n_evening"], 2)
         self.assertContains(resp, "وصل الحصص المسائية")
         disc = {f"disc_{i['student'].id}": str(i["discount"]) for i in resp.context["students"]}
         self.client.post(url, {"step": "apply", "year": "2026", **disc})
