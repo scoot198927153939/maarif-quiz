@@ -1177,8 +1177,10 @@ def tuition_year_range(year):
 
 
 def tuition_second_half_date(year):
+    """بداية الدفعة الثانية والأخيرة: ما حدّده المدير لهذه السنة، وإلا 1 فبراير."""
     import datetime
-    return datetime.date(year + 1, TUITION_SECOND_HALF_MONTH, 1)
+    custom = TuitionYear.objects.filter(year=year).values_list("second_half_from", flat=True).first()
+    return custom or datetime.date(year + 1, TUITION_SECOND_HALF_MONTH, 1)
 
 
 class TuitionFee(models.Model):
@@ -1268,3 +1270,17 @@ FREE_MATRICULE_RANGE = (1801, 1899)
 def is_free_matricule(matricule):
     m = str(matricule or "").strip()
     return m.isdigit() and FREE_MATRICULE_RANGE[0] <= int(m) <= FREE_MATRICULE_RANGE[1]
+
+
+class TuitionYear(models.Model):
+    """إعدادات سنة دراسية في محاسبة الصباح: من أي تاريخ يصبح المبلغ كله مطلوباً."""
+
+    year = models.PositiveSmallIntegerField("السنة الدراسية", unique=True)
+    second_half_from = models.DateField("بداية الدفعة الثانية")
+
+    class Meta:
+        verbose_name = "إعدادات سنة الرسوم"
+        verbose_name_plural = "إعدادات سنوات الرسوم"
+
+    def __str__(self):
+        return f"{self.year}-{self.year + 1}"

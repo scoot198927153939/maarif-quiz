@@ -17,7 +17,12 @@
 {% with tab="home" %}{% include "quiz/tuition/_nav.html" %}{% endwith %}
 
 <details class="card no-print">
-  <summary><b>الرسوم السنوية لكل مستوى</b> · النصف عند التسجيل، والنصف الآخر في فبراير (<span dir="ltr">{{ second_half_date|date:"d/m/Y" }}</span>)</summary>
+  <summary><b>الرسوم السنوية لكل مستوى</b> · النصف عند التسجيل، والنصف الآخر مطلوب من <span dir="ltr">{{ second_half_date|date:"d/m/Y" }}</span></summary>
+  <form method="post" class="inline-form" style="margin-top:.6rem;align-items:end">
+    {% csrf_token %}<input type="hidden" name="year" value="{{ year }}">
+    <label>بداية الدفعة الثانية والأخيرة (بعدها يُطالب كل تلميذ بكل المتبقي)<input type="date" name="second_half_from" value="{{ second_half_date|date:'Y-m-d' }}"></label>
+    <button class="btn" name="save_second" value="1">حفظ التاريخ</button>
+  </form>
   <form method="post" style="margin-top:.6rem">
     {% csrf_token %}<input type="hidden" name="year" value="{{ year }}">
     <div class="fees-grid">
@@ -74,5 +79,15 @@
   {% endfor %}
   </tbody>
 </table>
+</div>
+<div class="card" style="margin-top:.6rem">
+  <h3 style="margin:0 0 .4rem">ما لم يُسدَّد بعد{% if section %} — <span dir="ltr">{{ section.code }}</span>{% endif %}</h3>
+  <table class="table" style="max-width:36rem">
+    <tbody>
+      <tr><td>لم يسددوا شيئاً</td><td>{{ debt.none_n }} تلميذ</td><td><b>{{ debt.none_sum }}</b> أوقية</td></tr>
+      <tr><td>بقي عليهم جزء (الدفعة الثانية)</td><td>{{ debt.part_n }} تلميذ</td><td><b>{{ debt.part_sum }}</b> أوقية</td></tr>
+      <tr style="font-weight:700"><td>المجموع</td><td>{{ debt.all_n }} تلميذ</td><td style="color:#b42318">{{ debt.all_sum }} أوقية</td></tr>
+    </tbody>
+  </table>
 </div>
 {% endblock %}
