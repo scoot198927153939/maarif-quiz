@@ -14,7 +14,7 @@ from .evening import _parse_date
 from .excel import _clean, _norm_header, is_retired
 from django.db.models import Count
 
-from .models import Attempt, Grade, Section, TuitionAccount, TuitionPayment, User
+from .models import Attempt, Grade, Section, TuitionAccount, TuitionPayment, User, is_free_matricule
 from .tuition import _set_guardian_active, _year, _year_ctx, names_close
 from .views import admin_required
 
@@ -126,6 +126,8 @@ def parse_students(table):
         if pct > 100:
             warnings.append(f"نسبة الخصم {pct}% أكبر من 100")
             pct = 100
+        if is_free_matricule(mat):
+            pct = 100  # 1801–1899 مجاني دائماً
         place, bdate = _value(get(r, "birth_place")), get(r, "birth_date")
         day = _parse_date(bdate) if _value(bdate) else None
         if _value(bdate) and day is None:
@@ -229,7 +231,7 @@ def check_students(year, rows):
             r["changes"].append("انسحاب مع إرجاع كل المبلغ")
         elif not r["retired"] and (withdrawn or not u.is_active):
             r["changes"].append("يعود مسجّلاً (كان منسحباً)")
-        if r["pct"] == 100 and paid.get(u.id):
+        if r["pct"] == 100 and paid.get(u.id) and not is_free_matricule(u.matricule):
             r["warnings"].append(f"خصم 100% وله وصولات بـ {paid[u.id]}")
     listed = {r["matricule"] for r in rows}
     missing = list(User.objects.filter(role=User.STUDENT, is_active=True).exclude(matricule__in=listed)

@@ -1238,3 +1238,32 @@ class TuitionPayment(models.Model):
 
     def __str__(self):
         return f"{self.receipt_no} · {self.amount}"
+
+
+class TuitionVoidReceipt(models.Model):
+    """وصل لاغٍ (رقم القيد 4501 في لائحة الوصولات): خطأ كتابي أو غيره، يُحفظ رقمه وقيمته دائماً 0."""
+
+    year = models.PositiveSmallIntegerField("السنة الدراسية")
+    receipt_no = models.CharField("رقم الوصل", max_length=40)
+    day = models.DateField("التاريخ", null=True, blank=True)
+    note = models.CharField("ملاحظة", max_length=255, blank=True)
+    recorded_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["receipt_no"]
+        unique_together = [("year", "receipt_no")]
+        verbose_name = "وصل لاغٍ"
+        verbose_name_plural = "وصولات لاغية"
+
+    def __str__(self):
+        return f"{self.receipt_no} (لاغٍ)"
+
+
+# قاعدة المدير (2026-12-31): كل رقم قيد من 1801 إلى 1899 مجاني 100%.
+FREE_MATRICULE_RANGE = (1801, 1899)
+
+
+def is_free_matricule(matricule):
+    m = str(matricule or "").strip()
+    return m.isdigit() and FREE_MATRICULE_RANGE[0] <= int(m) <= FREE_MATRICULE_RANGE[1]
