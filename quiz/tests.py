@@ -2127,6 +2127,10 @@ class TuitionTests(TestCase):
         self.assertIn("wa.me/22222222222", row["wa_message"])
         self.assertContains(resp, "تذكير العائلة (2)")
         self.assertEqual(row["family"]["total"], 30000 + 49000)
+        from urllib.parse import unquote
+        text = unquote(row["wa_message"].split("?text=", 1)[1])
+        self.assertTrue(text.endswith("🏦 الدفع عبر جميع التطبيقات البنكية على نفس الرقم"))
+        self.assertIn("📞 اتصال | 💬 واتساب: 47633333", text)
 
     def test_school_year_october(self):
         import datetime
