@@ -29,6 +29,10 @@ from .views import admin_required, xlsx_response
 
 SCHOOL = "مدارس المعارف الحرة"
 BULK_KEY = "tuition_bulk"
+# توقيع رسالة التذكير كما طلبه المدير (2026-12-31)
+ACCOUNTANT_FOOTER = ("المحاسب: اخليل اخليل\n"
+                     "📞 اتصال | 💬 واتساب: 47633333\n"
+                     "🏦 الدفع عبر جميع التطبيقات البنكية على نفس الرقم")
 
 STATUS_LABELS = {
     "none": "لم يسدد شيئاً",
@@ -282,7 +286,7 @@ def _family_reminders(rows, all_rows):
                  f"المتبقي {m['remaining']} أوقية" for m in members]
         who = "للتلميذ(ة)" if len(members) == 1 else "لأبنائكم"
         text = (f"السلام عليكم، نذكّركم بأن رسوم التسجيل السنوية {who} لم تُسدَّد كاملة:\n" + "\n".join(lines)
-                + f"\nالمبلغ المطلوب الآن: {total} أوقية. {SCHOOL}.")
+                + f"\nالمبلغ المطلوب الآن: {total} أوقية. {SCHOOL}.\n\n{ACCOUNTANT_FOOTER}")
         fam = {"key": key, "members": members, "total": total,
                "link": f"{link}?text={quote(text)}" if link else ""}
         for m in members:
