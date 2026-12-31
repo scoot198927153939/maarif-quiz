@@ -2112,6 +2112,14 @@ class TuitionTests(TestCase):
         self.assertContains(resp, "بقي عليهم جزء (الدفعة الثانية)")
         self.assertEqual(self.client.get(reverse("tuition_home") + "?year=2026&show=late&excel=1").status_code, 200)
 
+    def test_school_year_october(self):
+        import datetime
+        from .models import tuition_school_year
+        self.assertEqual(tuition_school_year(datetime.date(2026, 12, 31)), 2026)
+        self.assertEqual(tuition_school_year(datetime.date(2027, 9, 30)), 2026)
+        self.assertEqual(tuition_school_year(datetime.date(2027, 10, 1)), 2027)
+        self.assertContains(self.client.get(reverse("tuition_home") + "?year=2026"), "01/10/2027")
+
     def test_second_half_and_none(self):
         from .tuition import _summary
         import datetime
