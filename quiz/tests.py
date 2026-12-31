@@ -2194,6 +2194,20 @@ class TuitionVoidRulesTests(TestCase):
         self.assertEqual(TuitionAccount.objects.get(student=self.b).discount, 10)
         self.assertEqual(TuitionAccount.objects.get(student=self.c).discount, 10)
         self.assertContains(self.client.get(reverse("tuition_search") + "?q=3562"), "وصل لاغٍ")
+        # خصم عشري 17,5% من صفحة التلميذ
+        self.client.post(reverse("tuition_student", args=[self.a.id]) + "?year=2026",
+                         {"action": "discount", "year": "2026", "discount": "17,5"})
+        from decimal import Decimal
+        self.assertEqual(TuitionAccount.objects.get(student=self.a).discount, Decimal("17.5"))
+        TuitionPayment.objects.create(student=self.a, year=2026, receipt_no="9001", amount=3000)
+        resp = self.client.get(reverse("tuition_home") + "?year=2026&show=all")
+        row = [r for r in resp.context["rows"] if r["student"] == self.a][0]
+        self.assertEqual((row["due"], row["status"]), (33000, "done"))
+        # 1008 دفع 36000 وعليه 36000 (10%)؛ نزيد له 4500 فيظهر في «دفعوا زيادة»
+        TuitionPayment.objects.create(student=self.c, year=2026, receipt_no="9002", amount=4500)
+        resp = self.client.get(reverse("tuition_home") + "?year=2026&show=extra")
+        self.assertEqual([r["student"].matricule for r in resp.context["rows"]], ["1008"])
+        self.assertEqual(resp.context["totals"]["extra"], 4500)
         from .tuition import _summary
         import datetime
         s = _summary(self.free, 40000, None, 0, datetime.date(2026, 12, 30), 2026)

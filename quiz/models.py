@@ -1200,7 +1200,8 @@ class TuitionAccount(models.Model):
 
     student = models.ForeignKey(User, on_delete=models.CASCADE, related_name="tuition_accounts", verbose_name="التلميذ")
     year = models.PositiveSmallIntegerField("السنة الدراسية")
-    discount = models.PositiveSmallIntegerField("الخصم %", default=0, validators=[MaxValueValidator(100)])
+    discount = models.DecimalField("الخصم %", max_digits=5, decimal_places=2, default=0,
+                                   validators=[MinValueValidator(0), MaxValueValidator(100)])
     discount_note = models.CharField("سبب الخصم", max_length=255, blank=True)
     withdrawn_on = models.DateField("تاريخ الانسحاب", null=True, blank=True)
     refund_amount = models.PositiveIntegerField("المبلغ المُرجَع", default=0)

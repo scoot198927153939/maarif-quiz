@@ -2,6 +2,7 @@
 والبيانات الإدارية (الاسم باللاتينية، NNI، RIM، مكان وتاريخ الميلاد). معاينة ثم تأكيد.
 Retiré = 1: انسحب وأُرجع له كل ما دفع (المُرجَع يتبع وصولاته حتى بعد إدخالها)."""
 import re
+from decimal import Decimal
 
 from django.contrib import messages
 from django.db import transaction
@@ -15,7 +16,7 @@ from .excel import _clean, _norm_header, is_retired
 from django.db.models import Count
 
 from .models import Attempt, Grade, Section, TuitionAccount, TuitionPayment, User, is_free_matricule
-from .tuition import _set_guardian_active, _year, _year_ctx, names_close
+from .tuition import _set_guardian_active, norm_pct, _year, _year_ctx, names_close
 from .views import admin_required
 
 SESSION_KEY = "tuition_students_import"
@@ -119,7 +120,7 @@ def parse_students(table):
             pct = float(raw_pct) if raw_pct else 0.0
             if 0 < pct <= 1 and "." in raw_pct:  # خلية Excel بصيغة نسبة: 0.1 = 10%
                 pct *= 100
-            pct = int(round(pct))
+            pct = norm_pct(round(pct, 2))
         except ValueError:
             warnings.append(f"نسبة الخصم غير مفهومة ({raw_pct})")
             pct = 0
@@ -223,7 +224,7 @@ def check_students(year, rows):
                 continue
             r["changes"].append(f"{FIELD_LABELS[k]}: {cur[k] or '—'} ← {new}")
         acc = accounts.get(u.id)
-        old_pct = acc.discount if acc else 0
+        old_pct = norm_pct(acc.discount) if acc else 0
         if r["pct"] != old_pct:
             r["changes"].append(f"الخصم: {old_pct}% ← {r['pct']}%")
         withdrawn = bool(acc and acc.withdrawn_on)
@@ -292,7 +293,7 @@ def tuition_students_import(request):
                 u.is_active = not r["retired"]
                 u.save()
                 acc, _ = TuitionAccount.objects.get_or_create(student=u, year=year)
-                acc.discount = r["pct"]
+                acc.discount = Decimal(str(r["pct"]))
                 if r["retired"]:
                     if not acc.withdrawn_on:
                         acc.withdrawn_on = today

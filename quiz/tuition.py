@@ -2,6 +2,7 @@
 النصف عند التسجيل والنصف الآخر في فبراير، الانسحاب مع إرجاع كل المبلغ أو بعضه أو لا شيء،
 وفرز من لم يسدد أو لم يكمل. للمدير (الأدمن) فقط."""
 import re
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from difflib import SequenceMatcher
 from urllib.parse import quote, urlencode
 
@@ -68,8 +69,33 @@ def _level_id(student):
     return student.classe_id
 
 
+def norm_pct(value):
+    """نسبة خصم موحّدة: عدد صحيح إن لم يكن فيها كسر (20)، وإلا عشري بمنزلتين (17.5)."""
+    try:
+        d = Decimal(str(value if value not in (None, "") else 0).replace(",", ".")).quantize(Decimal("0.01"))
+    except InvalidOperation:
+        return None
+    d = min(max(d, Decimal(0)), Decimal(100))
+    return int(d) if d == d.to_integral_value() else float(d)
+
+
+def parse_pct(raw):
+    """قراءة نسبة كتبها المدير: 15 أو 17,5 أو 17.5% ؛ None إن كانت فارغة أو غير مفهومة أو فوق 100."""
+    txt = _clean(raw).replace("%", "").replace(",", ".").replace(" ", "")
+    if not txt:
+        return None
+    try:
+        d = Decimal(txt)
+    except InvalidOperation:
+        return None
+    if d < 0 or d > 100:
+        return None
+    return norm_pct(d)
+
+
 def due_after_discount(fee, discount):
-    return (fee * (100 - min(discount, 100)) + 50) // 100
+    d = Decimal(str(norm_pct(discount) or 0))
+    return int((Decimal(fee) * (100 - d) / 100).quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
 
 def _digits(value):
@@ -78,7 +104,7 @@ def _digits(value):
 
 def _summary(student, fee, account, paid, today, year):
     """حالة حساب التلميذ: المطلوب بعد الخصم، النصف الأول، المدفوع، المتبقي، والفرز."""
-    discount = account.discount if account else 0
+    discount = norm_pct(account.discount) if account else 0
     if is_free_matricule(student.matricule):
         discount = 100
     due = due_after_discount(fee, discount)
@@ -180,12 +206,15 @@ def tuition_home(request):
     for r in rows:
         counts[r["status"]] += 1
     n_late = sum(1 for r in rows if r["late"])
+    n_extra = sum(1 for r in rows if r["extra"])
     if q:
         rec_ids = set(TuitionPayment.objects.filter(year=year, receipt_no__iexact=q).values_list("student_id", flat=True))
         rows = [r for r in rows if r["student"].id in rec_ids or r["student"].matricule == q
                 or q in (r["student"].full_name or "")]
     elif show == "late":
         rows = [r for r in rows if r["late"]]
+    elif show == "extra":
+        rows = [r for r in rows if r["extra"]]
     elif show in STATUS_LABELS:
         rows = [r for r in rows if r["status"] == show]
     for r in rows:
@@ -199,9 +228,9 @@ def tuition_home(request):
         return _excel(rows, year, section, show if not q else "search")
     fees = _fees()
     levels = [{"classe": c, "fee": fees.get(c.id, 0)} for c in Classe.objects.all()]
-    totals = {k: sum(r[k] for r in rows) for k in ("due", "paid", "remaining", "late_amount", "refund")}
+    totals = {k: sum(r[k] for r in rows) for k in ("due", "paid", "remaining", "late_amount", "refund", "extra")}
     tabs = [("late", "⏰ المتأخرون", n_late)] + [(k, v, counts[k]) for k, v in STATUS_LABELS.items()
-                                                 if k not in ("nofee", "nosection") or counts[k]] + [("all", "الكل", sum(counts.values()))]
+                                                 if k not in ("nofee", "nosection") or counts[k]] + [("extra", "➕ دفعوا زيادة", n_extra), ("all", "الكل", sum(counts.values()))]
     params = {"year": year, "show": show}
     if section:
         params["section"] = section.id
@@ -260,15 +289,16 @@ def tuition_student(request, student_id):
     elif request.method == "POST":
         action = request.POST.get("action")
         if action == "discount":
-            raw = _digits(request.POST.get("discount")) or "0"
-            if int(raw) > 100:
-                messages.error(request, "الخصم بين 0 و 100.")
+            raw = request.POST.get("discount") or "0"
+            pct = parse_pct(raw)
+            if pct is None:
+                messages.error(request, "الخصم بين 0 و 100 (يمكن كتابة 17,5).")
                 return redirect(here)
             account = account or TuitionAccount(student=student, year=year)
-            account.discount = int(raw)
+            account.discount = Decimal(str(pct))
             account.discount_note = _clean(request.POST.get("discount_note"))[:255]
             account.save()
-            messages.success(request, f"خصم {student.full_name}: {account.discount}%.")
+            messages.success(request, f"خصم {student.full_name}: {pct}%.")
         elif action == "pay":
             receipt = _clean(request.POST.get("receipt_no"))[:40]
             amount = int(_digits(request.POST.get("amount")) or 0)
@@ -390,7 +420,7 @@ def parse_list(text):
         nums, name, section, pct = [], "", "", None
         for c in (cells[1:] if has_date else cells):
             if _PCT_RE.match(c):
-                pct = int(float(c.rstrip("% ").replace(",", ".")))
+                pct = parse_pct(c)
             elif _SECTION_RE.match(c):
                 section = c.upper()
             elif _NUM_RE.match(c):
@@ -514,10 +544,10 @@ def check_list(year, rows):
             notes.append(f"نسب مختلفة في اللائحة: {', '.join(f'{p}%' for p in sorted(info['pcts']))}")
         # النسبة المحفوظة (من لائحة التلاميذ) لا تتغيّر بصمت؛ الاختلاف يظهر تنبيهاً
         if acc is not None:
-            discount = acc.discount
-            if list_pct and list_pct != acc.discount:
+            discount = norm_pct(acc.discount)
+            if list_pct and list_pct != discount:
                 conflict = True
-                notes.append(f"اللائحة تقول {list_pct}% والمحفوظ {acc.discount}%: بقي المحفوظ، غيّره هنا إن لزم")
+                notes.append(f"اللائحة تقول {list_pct}% والمحفوظ {discount}%: بقي المحفوظ، غيّره هنا إن لزم")
         else:
             discount = list_pct
         if is_free_matricule(info["student"].matricule):
@@ -528,7 +558,7 @@ def check_list(year, rows):
             discount, inferred = 10, True
             notes.append(f"خصم 10%: دفع {total} من {fee} وينقصه 10% فقط")
         info.update(total=total, list_pct=list_pct, discount=discount, note=" · ".join(notes),
-                    current=acc.discount if acc else None, inferred=inferred, conflict=conflict)
+                    current=norm_pct(acc.discount) if acc else None, inferred=inferred, conflict=conflict)
         due = due_after_discount(fee, discount)
         info["due"] = due
         info["warn"] = ""
@@ -583,14 +613,14 @@ def tuition_bulk(request):
                                               recorded_by=request.user)
                 created += 1
             for sid, info in students.items():
-                raw = _digits(request.POST.get(f"disc_{sid}"))
+                pct = parse_pct(request.POST.get(f"disc_{sid}"))
                 if request.POST.get(f"use_list_{sid}") and info.get("list_pct") is not None:
-                    raw = str(info["list_pct"])  # اختار المدير نسبة اللائحة بدل المحفوظة
-                if raw == "" or int(raw) > 100:
+                    pct = info["list_pct"]  # اختار المدير نسبة اللائحة بدل المحفوظة
+                if pct is None:
                     continue
                 acc, _ = TuitionAccount.objects.get_or_create(student_id=sid, year=year)
-                if acc.discount != int(raw):
-                    acc.discount = int(raw)
+                if norm_pct(acc.discount) != pct:
+                    acc.discount = Decimal(str(pct))
                     acc.save(update_fields=["discount", "updated_at"])
                     discounts += 1
         request.session.pop(BULK_KEY, None)
