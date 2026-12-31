@@ -2112,6 +2112,22 @@ class TuitionTests(TestCase):
         self.assertContains(resp, "بقي عليهم جزء (الدفعة الثانية)")
         self.assertEqual(self.client.get(reverse("tuition_home") + "?year=2026&show=late&excel=1").status_code, 200)
 
+    def test_family_reminder(self):
+        from .models import TuitionPayment
+        # 1050 (وكيل مؤكَّد) وأخ له في قسم آخر بنفس الوكيل: رسالة واحدة
+        from .models import Section
+        sib = User.objects.create_user("1099", password="x", role=User.STUDENT, matricule="1099", full_name="أخ",
+                                       section=Section.objects.get(code="7SN1"), guardian=self.g)
+        self.g.whatsapp = "22222222"
+        self.g.save()
+        TuitionPayment.objects.create(student=self.c, year=2026, receipt_no="1", amount=10000)
+        resp = self.client.get(reverse("tuition_home") + f"?year=2026&show=late&section={self.c.section_id}")
+        row = [r for r in resp.context["rows"] if r["student"] == self.c][0]
+        self.assertEqual(len(row["family"]["members"]), 2)
+        self.assertIn("wa.me/22222222222", row["wa_message"])
+        self.assertContains(resp, "تذكير العائلة (2)")
+        self.assertEqual(row["family"]["total"], 30000 + 49000)
+
     def test_school_year_october(self):
         import datetime
         from .models import tuition_school_year
