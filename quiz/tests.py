@@ -2254,3 +2254,22 @@ class TuitionImportResultsTests(TestCase):
         self.assertEqual((u.full_name, u.section.code), ("فاطمة الزهراء", "3AS1"))
         self.assertEqual(v.section.code, "3AS2")
         self.assertEqual(Grade.objects.filter(score=12).count(), 2)
+
+
+class TuitionEveningExcludedTests(TestCase):
+    def test_evening_only_hidden(self):
+        from .models import EveningGroup, EveningStudent, Section
+        admin = User.objects.create_user("boss", password="x", role=User.ADMIN)
+        ev = User.objects.create_user("2002", password="x", role=User.STUDENT, matricule="2002", full_name="مسائي")
+        both = User.objects.create_user("1001", password="x", role=User.STUDENT, matricule="1001", full_name="صباحي",
+                                        section=Section.objects.get(code="7SN1"))
+        lost = User.objects.create_user("1999", password="x", role=User.STUDENT, matricule="1999", full_name="بلا قسم")
+        g = EveningGroup.objects.create(code="7SNCS")
+        EveningStudent.objects.create(group=g, matricule="2002", full_name="مسائي", user=ev)
+        EveningStudent.objects.create(group=g, matricule="1001", full_name="صباحي", user=both)
+        self.client.force_login(admin)
+        rows = self.client.get(reverse("tuition_home") + "?year=2026&show=all").context["rows"]
+        mats = {r["student"].matricule: r["status"] for r in rows}
+        self.assertNotIn("2002", mats)
+        self.assertEqual(mats["1001"], "none")
+        self.assertEqual(mats["1999"], "nosection")
