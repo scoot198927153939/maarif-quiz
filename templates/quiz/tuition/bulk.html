@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load l10n %}
 {% block title %}لصق لائحة الوصولات · الحصص الصباحية{% endblock %}
 {% block content %}
 <div class="page-head"><h1>📋 لصق لائحة وصولات الحصص الصباحية · <span dir="ltr">{{ year_label }}</span></h1></div>
@@ -41,7 +42,7 @@
         <tr style="background:{% if i.warn %}#fdecea{% elif i.inferred or i.conflict %}#fff8e8{% else %}#fff{% endif %}">
           <td>{{ i.student.matricule }}</td><td>{{ i.student.full_name }}</td><td dir="ltr">{{ i.student.section.code|default:"" }}</td>
           <td>{{ i.fee }}</td><td>{{ i.list_pct }}%</td><td><b>{{ i.total }}</b></td>
-          <td><input type="number" name="disc_{{ i.student.id }}" min="0" max="100" value="{{ i.discount }}" style="width:4.5rem;{% if i.inferred %}background:#ffe9b3;font-weight:700{% endif %}"></td>
+          <td><input type="text" inputmode="decimal" name="disc_{{ i.student.id }}" value="{{ i.discount|unlocalize }}" style="width:4.5rem;{% if i.inferred %}background:#ffe9b3;font-weight:700{% endif %}"></td>
           <td>{{ i.due }}</td>
           <td>{% if i.note %}<small>{{ i.note }}</small>{% endif %}{% if i.warn %}<br><small style="color:#b42318">⚠️ {{ i.warn }}</small>{% endif %}
             {% if i.current is not None and i.current != i.discount %}<br><small class="warn-text">الخصم الحالي في الموقع: {{ i.current }}%</small>{% endif %}

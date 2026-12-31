@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load l10n %}
 {% block title %}حساب {{ student.full_name }}{% endblock %}
 {% block head %}<style>
   .pay-grid{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:end}
@@ -79,7 +80,7 @@
   <h3 style="margin-top:0">٪ الخصم</h3>
   <form method="post" class="pay-grid">
     {% csrf_token %}<input type="hidden" name="year" value="{{ year }}"><input type="hidden" name="action" value="discount">
-    <label>نسبة الخصم %<input type="number" name="discount" min="0" max="100" value="{{ s.discount }}" style="width:6rem"></label>
+    <label>نسبة الخصم %<input type="text" inputmode="decimal" name="discount" value="{{ s.discount|unlocalize }}" placeholder="مثلاً 15 أو 17,5" style="width:6rem"></label>
     <label>السبب (اختياري)<input type="text" name="discount_note" maxlength="255" value="{{ s.account.discount_note|default:'' }}" style="width:16rem"></label>
     <button class="btn">حفظ الخصم</button>
   </form>

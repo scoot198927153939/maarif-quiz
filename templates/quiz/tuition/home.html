@@ -48,7 +48,7 @@
 </div>
 
 <div class="card">
-  <p style="margin:0">{{ rows|length }} تلميذ · المطلوب: <b>{{ totals.due }}</b> · المدفوع: <b>{{ totals.paid }}</b> · المتبقي: <b>{{ totals.remaining }}</b> · المطلوب الآن (متأخر): <b style="color:#b42318">{{ totals.late_amount }}</b>{% if totals.refund %} · المُرجَع للمنسحبين: <b>{{ totals.refund }}</b>{% endif %} أوقية
+  <p style="margin:0">{{ rows|length }} تلميذ · المطلوب: <b>{{ totals.due }}</b> · المدفوع: <b>{{ totals.paid }}</b> · المتبقي: <b>{{ totals.remaining }}</b> · المطلوب الآن (متأخر): <b style="color:#b42318">{{ totals.late_amount }}</b>{% if totals.refund %} · المُرجَع للمنسحبين: <b>{{ totals.refund }}</b>{% endif %}{% if totals.extra %} · زيادات تنتظر التسوية: <b>{{ totals.extra }}</b>{% endif %} أوقية
   <a class="btn small no-print" href="?{{ excel_query }}">⬇️ Excel</a>
   <button class="btn small no-print" onclick="window.print()">🖨️ سحب</button></p>
   {% if show == "late" and not q %}<small class="muted d-block">المتأخرون: من لم يسدد النصف الأول كاملاً، ومن لم يكمل كل المبلغ بعد <span dir="ltr">{{ second_half_date|date:"d/m/Y" }}</span>.</small>{% endif %}
