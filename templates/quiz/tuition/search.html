@@ -10,7 +10,7 @@
   <tbody>
   {% for v in voids %}
     <tr style="background:#f1f1f6"><td dir="ltr">{{ v.year }}-{{ v.year|add:1 }}</td><td dir="ltr">{{ v.day|date:"d/m/Y" }}</td><td dir="ltr"><b>{{ v.receipt_no }}</b></td><td>0</td>
-      <td>4501</td><td colspan="3"><b>🚫 وصل لاغٍ</b> {{ v.note }}</td></tr>
+      <td>9999</td><td colspan="3"><b>🚫 وصل لاغٍ</b> {{ v.note }}</td></tr>
   {% endfor %}
   {% for p in results %}
     <tr><td dir="ltr">{{ p.year }}-{{ p.year|add:1 }}</td><td dir="ltr">{{ p.paid_on|date:"d/m/Y" }}</td><td dir="ltr"><b>{{ p.receipt_no }}</b></td><td>{{ p.amount }}</td>
