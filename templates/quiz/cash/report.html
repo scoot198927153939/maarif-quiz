@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% load cash_extras %}
+{% block title %}تقرير الصندوق{% endblock %}
+{% block head %}{% include "quiz/cash/_style.html" %}{% endblock %}
+{% block content %}
+<div class="page-head"><h1>📊 تقرير الصندوق</h1>
+  <small class="muted d-block">من <span dir="ltr">{{ start|date:"d/m/Y" }}</span> إلى <span dir="ltr">{{ end|date:"d/m/Y" }}</span></small>
+  <div class="actions no-print"><a class="btn" href="?{{ request.GET.urlencode }}&export=xlsx">⬇️ تنزيل Excel</a>
+    <button class="btn" type="button" onclick="window.print()">🖨️ سحب</button></div></div>
+{% include "quiz/cash/_nav.html" %}
+<form method="get" class="card inline-form no-print" style="align-items:end">
+  <label>من<input type="date" name="from" value="{{ start|date:'Y-m-d' }}"></label>
+  <label>إلى<input type="date" name="to" value="{{ end|date:'Y-m-d' }}"></label>
+  <button class="btn primary">عرض</button></form>
+
+<div class="cash-cards">
+  <div class="c"><small>الرصيد في البداية</small><b class="money">{{ s.opening|money }}</b></div>
+  <div class="c plus"><small>كل ما دخل</small><b class="money">{{ s.receipts|add:s.other_in|add:s.withdrawals|money }}</b></div>
+  <div class="c minus"><small>كل ما خرج</small><b class="money">{{ s.out|add:s.deposits|money }}</b></div>
+  <div class="c bal"><small>الرصيد في النهاية</small><b class="money {% if s.closing < 0 %}neg{% endif %}">{{ s.closing|money }}</b></div>
+</div>
+
+<h2>كل شهر</h2>
+<div class="table-wrap"><table class="table">
+  <thead><tr><th>الشهر</th><th>وصولات الصباح</th><th>وصولات المساء</th><th>مداخيل أخرى</th><th>سحب من البنك</th><th>مصاريف</th><th>إيداع في البنك</th><th>الرصيد آخر الشهر</th></tr></thead>
+  <tbody>{% for m in months %}<tr><td>{{ m.label }}</td><td class="money">{{ m.morning|money }}</td><td class="money">{{ m.evening|money }}</td><td class="money">{{ m.other_in|money }}</td>
+    <td class="money">{{ m.withdrawals|money }}</td><td class="money">{{ m.out|money }}</td><td class="money">{{ m.deposits|money }}</td>
+    <td class="money {% if m.balance < 0 %}neg{% endif %}"><b>{{ m.balance|money }}</b></td></tr>{% endfor %}</tbody>
+</table></div>
+
+<h2>حسب الحساب (من الأكثر صرفاً)</h2>
+<div class="table-wrap"><table class="table">
+  <thead><tr><th>الرمز</th><th>الحساب</th><th>عدد الأسطر</th><th>مصاريف</th><th>مداخيل أخرى</th><th>سحب من البنك</th><th>إيداع في البنك</th><th class="no-print"></th></tr></thead>
+  <tbody>{% for a in accounts %}<tr><td>{{ a.code }}</td><td>{{ a.name }}</td><td>{{ a.count }}</td><td class="money">{{ a.out|money }}</td><td class="money">{{ a.in|money }}</td>
+    <td class="money">{{ a.wd|money }}</td><td class="money">{{ a.dep|money }}</td>
+    <td class="no-print"><a class="btn small" href="{% url 'cash_home' %}?from={{ start|date:'Y-m-d' }}&to={{ end|date:'Y-m-d' }}&account={{ a.code }}">الأسطر</a></td></tr>
+  {% empty %}<tr><td colspan="8" class="muted">لا حركات.</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endblock %}

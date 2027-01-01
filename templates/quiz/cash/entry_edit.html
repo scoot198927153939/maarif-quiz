@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}تعديل حركة{% endblock %}
+{% block head %}{% include "quiz/cash/_style.html" %}{% endblock %}
+{% block content %}
+<div class="page-head"><h1>✏️ تعديل حركة في الصندوق</h1></div>
+{% include "quiz/cash/_nav.html" %}
+<div class="card">
+  {% if entry.imported %}<p class="muted">هذا السطر جاء من ملف Excel.</p>{% endif %}
+  {% if form.errors %}<div class="msg error">{{ form.errors }}</div>{% endif %}
+  <form method="post" class="entry-form">{% csrf_token %}<input type="hidden" name="next" value="{{ next }}">
+    <label>التاريخ{{ form.date }}</label>
+    <label class="wide">الحساب<input type="text" name="account_code" list="cash-accounts" required value="{{ form.account_code.value|default:'' }}"></label>
+    <label>النوع{{ form.kind }}</label>
+    <label>المبلغ<input type="number" name="amount" min="1" required value="{{ form.amount.value|default:'' }}" style="width:8rem"></label>
+    <label class="wide">ملاحظة{{ form.note }}</label>
+    <button class="btn primary">حفظ</button>
+    <a class="btn" href="{{ next|default:'/cash/' }}">رجوع</a>
+  </form>
+  <datalist id="cash-accounts">{% for a in accounts %}<option value="{{ a.code }} — {{ a.name }}">{% endfor %}</datalist>
+  <form method="post" action="{% url 'cash_entry_delete' entry.id %}" style="margin-top:1rem" onsubmit="return confirm('حذف هذا السطر نهائياً؟')">{% csrf_token %}
+    <input type="hidden" name="next" value="{{ next }}"><button class="btn danger">🗑 حذف السطر</button></form>
+</div>
+{% endblock %}

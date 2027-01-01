@@ -2,3 +2,4 @@ Django>=5.2,<6
 openpyxl>=3.1
 Pillow>=10
 whitenoise>=6.6
+msoffcrypto-tool>=5.4
