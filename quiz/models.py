@@ -1250,7 +1250,7 @@ class TuitionPayment(models.Model):
 
 
 class TuitionVoidReceipt(models.Model):
-    """وصل لاغٍ (رقم القيد 4501 في لائحة الوصولات): خطأ كتابي أو غيره، يُحفظ رقمه وقيمته دائماً 0."""
+    """وصل لاغٍ (رقم القيد 9999 في لائحة الوصولات، وكان 4501): خطأ كتابي أو غيره، يُحفظ رقمه وقيمته دائماً 0."""
 
     year = models.PositiveSmallIntegerField("السنة الدراسية")
     receipt_no = models.CharField("رقم الوصل", max_length=40)

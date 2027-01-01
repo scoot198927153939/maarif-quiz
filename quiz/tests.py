@@ -2212,8 +2212,9 @@ class TuitionVoidRulesTests(TestCase):
                 "17/09/2026\t3107\t32 000\t1007\tتلميذ 1007\t4AS1\t10%\n"    # saved 20% kept, flagged
                 "17/09/2026\t3108\t36 000\t1008\tتلميذ 1008\t4AS1\t0%\n"     # 90%: 10%
                 "17/09/2026\t3109\t0\t1844\tتلميذ 1844\t4AS1\t\n"            # free range
-                "18/09/2026\t3562\t5 000\t4501\tلاغي\t\t\n"
-                "\t3732\t0\t4501\tلاغي\t\t\n"
+                "18/09/2026\t3562\t5 000\t9999\tلاغي\t\t\n"
+                "\t3732\t0\t9999\tلاغي\t\t\n"
+                "18/09/2026\t3563\t0\t4501\t0\t\t\n"
                 "15/12/2026\t3751\t3 000\t2005\tمسائي\t7SNCS\t\n"
                 "15/12/2026\t3752\t3 000\t2099\tغير موجود\t7SNCS\t0%\n")
         self.client.post(url, {"text": text, "year": "2026"})
@@ -2227,6 +2228,7 @@ class TuitionVoidRulesTests(TestCase):
         self.assertEqual(resp.context["n_void"], 2)
         self.assertEqual(resp.context["n_evening"], 2)
         self.assertContains(resp, "وصل الحصص المسائية")
+        self.assertContains(resp, "رقم الوصل اللاغي صار 9999 بدل 4501")
         disc = {f"disc_{i['student'].id}": str(i["discount"]) for i in resp.context["students"]}
         self.client.post(url, {"step": "apply", "year": "2026", **disc})
         self.assertEqual(set(TuitionPayment.objects.values_list("receipt_no", flat=True)), {"3106", "3107", "3108"})
