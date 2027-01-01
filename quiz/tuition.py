@@ -47,7 +47,10 @@ STATUS_LABELS = {
 # قاعدة المدير (2026-12-31): لا يُستنتج إلا خصم 10% لمن دفع المبلغ وينقصه 10% فقط عن استكماله.
 # أي نسبة أخرى لا تُضاف إلا إذا كتبها هو.
 INFER_DISCOUNTS = [10]
-VOID_MATRICULE = "4501"  # رقم القيد الذي يعني «وصل لاغٍ» في لائحة الوصولات
+# رقم القيد الذي يعني «وصل لاغٍ» في لائحة الوصولات. كان 4501، وغيّره المدير إلى 9999 (2027-01-01)
+# لأن 4501 حساب شريك في دفتر الصندوق؛ 4501 لم يعد يُقبل كوصل لاغٍ.
+VOID_MATRICULE = "9999"
+OLD_VOID_MATRICULE = "4501"
 
 
 def _year(request):
@@ -554,6 +557,8 @@ def check_list(year, rows):
     for r in rows:
         r["errors"], r["warnings"], r["recorded"] = [], [], None
         r["void"] = r["matricule"] == VOID_MATRICULE
+        if r["void"] and VOID_MATRICULE in users:
+            r["warnings"].append(f"يوجد تلميذ برقم القيد {VOID_MATRICULE}؛ عومل السطر كوصل لاغٍ")
         r["evening"] = False
         st = None if r["void"] else users.get(r["matricule"])
         r["student"] = st
@@ -581,6 +586,8 @@ def check_list(year, rows):
         if st is None:
             hint = (f"؛ إن كان وصلاً لاغياً فرقم قيده {VOID_MATRICULE}"
                     if not r["amount"] and r["name"] in ("", "0") else "")
+            if r["matricule"] == OLD_VOID_MATRICULE:
+                hint = f"؛ رقم الوصل اللاغي صار {VOID_MATRICULE} بدل {OLD_VOID_MATRICULE}"
             r["errors"].append(f"لا يوجد في الموقع تلميذ برقم القيد {r['matricule']}{hint}")
         else:
             if not names_close(r["name"], st.full_name):
