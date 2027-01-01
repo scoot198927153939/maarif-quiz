@@ -11,7 +11,7 @@ from collections import defaultdict
 from django import forms
 from django.contrib import messages
 from django.db import transaction
-from django.db.models import Q, Sum
+from django.db.models import Count, Q, Sum
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -280,7 +280,7 @@ def cash_accounts(request):
                 messages.success(request, f"حُفظ الحساب {acc}.")
                 return redirect("cash_accounts")
             edit = inst
-    counts = dict(CashEntry.objects.values_list("account_id").annotate(n=Sum(1)).values_list("account_id", "n"))
+    counts = dict(CashEntry.objects.values("account_id").annotate(n=Count("id")).values_list("account_id", "n"))
     accounts = list(CashAccount.objects.all())
     for a in accounts:
         a.n = counts.get(a.id, 0)

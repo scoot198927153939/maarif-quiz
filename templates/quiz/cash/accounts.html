@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}دليل حسابات الصندوق{% endblock %}
+{% block head %}{% include "quiz/cash/_style.html" %}{% endblock %}
+{% block content %}
+<div class="page-head"><h1>🗂 دليل الحسابات والإعدادات</h1></div>
+{% include "quiz/cash/_nav.html" %}
+<div class="card">
+  <h3 style="margin-top:0">⚙️ الإعدادات</h3>
+  <form method="post" class="entry-form">{% csrf_token %}<input type="hidden" name="what" value="settings">
+    <label>وصولات التطبيق تدخل الصندوق ابتداءً من{{ sform.receipts_from }}</label>
+    <label style="flex-direction:row;gap:.3rem">{{ sform.include_morning }} وصولات الصباح</label>
+    <label style="flex-direction:row;gap:.3rem">{{ sform.include_evening }} وصولات المساء</label>
+    <button class="btn primary">حفظ</button>
+  </form>
+</div>
+<div class="card">
+  <h3 style="margin-top:0">{% if edit %}✏️ تعديل الحساب {{ edit.code }}{% else %}➕ إضافة حساب{% endif %}</h3>
+  {% if form.errors %}<div class="msg error">{{ form.errors }}</div>{% endif %}
+  <form method="post" class="entry-form">{% csrf_token %}{% if edit %}<input type="hidden" name="pk" value="{{ edit.pk }}">{% endif %}
+    <label>الرمز{{ form.code }}</label><label class="wide">الاسم{{ form.name }}</label>
+    <label>النوع المعتاد{{ form.default_kind }}</label><label style="flex-direction:row;gap:.3rem">{{ form.active }} يظهر في القائمة</label>
+    <button class="btn primary">حفظ</button>{% if edit %}<a class="btn" href="{% url 'cash_accounts' %}">إلغاء</a>{% endif %}
+  </form>
+  <p class="muted">الرمز {{ receipts_code }} (الدخل اليومي من الأوصال) لا يُكتب يدوياً: يُحسب وحده من الوصولات.</p>
+</div>
+<div class="table-wrap"><table class="table">
+  <thead><tr><th>الرمز</th><th>الاسم</th><th>النوع المعتاد</th><th>عدد الأسطر</th><th>يظهر</th><th class="no-print"></th></tr></thead>
+  <tbody>{% for a in accounts %}<tr {% if not a.active %}style="color:#888"{% endif %}><td>{{ a.code }}</td><td>{{ a.name }}</td><td>{{ a.get_default_kind_display }}</td><td>{{ a.n }}</td><td>{% if a.active %}✓{% else %}—{% endif %}</td>
+    <td class="no-print"><a class="btn small" href="?edit={{ a.pk }}">✏️</a>
+      {% if not a.n %}<form method="post" action="{% url 'cash_account_delete' a.pk %}" style="display:inline" onsubmit="return confirm('حذف الحساب؟')">{% csrf_token %}<button class="btn small">🗑</button></form>{% endif %}</td></tr>
+  {% empty %}<tr><td colspan="6" class="muted">لا حسابات بعد: تأتي من استيراد الملف، أو أضفها هنا.</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endblock %}

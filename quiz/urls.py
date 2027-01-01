@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import activity, attendance, evening, evening_accounts, evening_update, grades, guardians, parent, lessons, tuition, tuition_students, library, timetable, videos, views
+from . import activity, attendance, cash, evening, evening_accounts, evening_update, grades, guardians, parent, lessons, tuition, tuition_students, library, timetable, videos, views
 
 urlpatterns = [
     path("", views.home, name="home"),
@@ -61,6 +61,13 @@ urlpatterns = [
     path("grades/section/<int:section_id>/export/", grades.grades_export, name="grades_export"),
     path("grades/section/<int:section_id>/<int:assessment_id>/<str:subject>/", grades.grades_entry, name="grades_entry"),
     path("grades/assessment/<int:pk>/delete/", grades.grades_assessment_delete, name="grades_assessment_delete"),
+    path("cash/", cash.cash_home, name="cash_home"),
+    path("cash/report/", cash.cash_report, name="cash_report"),
+    path("cash/accounts/", cash.cash_accounts, name="cash_accounts"),
+    path("cash/accounts/<int:pk>/delete/", cash.cash_account_delete, name="cash_account_delete"),
+    path("cash/import/", cash.cash_import, name="cash_import"),
+    path("cash/entry/<int:pk>/edit/", cash.cash_entry_edit, name="cash_entry_edit"),
+    path("cash/entry/<int:pk>/delete/", cash.cash_entry_delete, name="cash_entry_delete"),
     path("tuition/", tuition.tuition_home, name="tuition_home"),
     path("tuition/students/", tuition_students.tuition_students_import, name="tuition_students_import"),
     path("tuition/bulk/", tuition.tuition_bulk, name="tuition_bulk"),

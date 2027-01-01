@@ -1,0 +1,6 @@
+<nav class="section-nav no-print">
+  <a class="{% if tab == 'home' %}active{% endif %}" href="{% url 'cash_home' %}">📒 اليومية والرصيد</a>
+  <a class="{% if tab == 'report' %}active{% endif %}" href="{% url 'cash_report' %}">📊 التقرير</a>
+  <a class="{% if tab == 'accounts' %}active{% endif %}" href="{% url 'cash_accounts' %}">🗂 دليل الحسابات والإعدادات</a>
+  <a class="{% if tab == 'import' %}active{% endif %}" href="{% url 'cash_import' %}">📥 استيراد ملف Excel</a>
+</nav>

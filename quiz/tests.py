@@ -2386,3 +2386,119 @@ class TuitionEveningExcludedTests(TestCase):
         self.assertNotIn("2002", mats)
         self.assertEqual(mats["1001"], "none")
         self.assertEqual(mats["1999"], "nosection")
+
+
+class CashBoxTests(TestCase):
+    """الصندوق: الرصيد = الوصولات + المداخيل الأخرى + السحب − المصاريف − الإيداع، والاستيراد من Excel (بيانات وهمية)."""
+
+    def setUp(self):
+        import datetime
+        from .models import CashAccount, CashSettings, EveningGroup, EveningPayment, EveningStudent, Section, TuitionPayment
+        self.d = datetime.date
+        self.admin = User.objects.create_user("boss", password="x", role=User.ADMIN)
+        st = User.objects.create_user("1001", password="x", role=User.STUDENT, matricule="1001", full_name="تلميذ",
+                                      section=Section.objects.get(code="4AS1"))
+        TuitionPayment.objects.create(student=st, year=2026, receipt_no="1", amount=20000, paid_on=self.d(2026, 10, 2))
+        TuitionPayment.objects.create(student=st, year=2026, receipt_no="2", amount=5000, paid_on=self.d(2026, 9, 1))
+        g = EveningGroup.objects.create(code="GX")
+        es = EveningStudent.objects.create(group=g, matricule="2001", full_name="مسائي")
+        EveningPayment.objects.create(student=es, year=2026, amount=3000, receipt_no="E1", months="0", paid_on=self.d(2026, 10, 2))
+        self.exp = CashAccount.objects.create(code="6062", name="طباشير")
+        self.dep = CashAccount.objects.create(code="5506", name="إيداع في البنك", default_kind="dep")
+        s = CashSettings.get()
+        s.receipts_from = self.d(2026, 10, 1)
+        s.save()
+        self.client.force_login(self.admin)
+
+    def test_balance_and_journal(self):
+        from .cash import summary
+        from .models import CashEntry
+        CashEntry.objects.create(date=self.d(2026, 10, 2), account=self.exp, kind="out", amount=1500)
+        CashEntry.objects.create(date=self.d(2026, 10, 3), account=self.dep, kind="dep", amount=10000)
+        s = summary(self.d(2026, 10, 1), self.d(2026, 10, 31))
+        # وصل 1 سبتمبر قبل بداية الصندوق فلا يُحسب
+        self.assertEqual((s["morning"], s["evening"], s["out"], s["deposits"]), (20000, 3000, 1500, 10000))
+        self.assertEqual(s["closing"], 20000 + 3000 - 1500 - 10000)
+        self.assertEqual(summary(self.d(2026, 10, 3), self.d(2026, 10, 31))["opening"], 21500)
+        r = self.client.get("/cash/?from=2026-10-01&to=2026-10-31")
+        self.assertContains(r, "الدخل اليومي من الأوصال")
+        self.assertEqual(r.context["rows"][-1]["balance"], 11500)
+
+    def test_add_entry_and_receipts_code_refused(self):
+        from .models import CashAccount, CashEntry
+        r = self.client.post("/cash/", {"date": "2026-10-05", "account_code": "6062 — طباشير", "kind": "out", "amount": "700", "note": "n"})
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(CashEntry.objects.get().amount, 700)
+        CashAccount.objects.create(code="5501", name="الدخل اليومي من الأوصال")
+        self.client.post("/cash/", {"date": "2026-10-05", "account_code": "5501", "kind": "in", "amount": "9"})
+        self.assertEqual(CashEntry.objects.count(), 1)
+
+    def test_admin_only(self):
+        t = User.objects.create_user("t", password="x", role=User.TEACHER)
+        self.client.force_login(t)
+        self.assertNotEqual(self.client.get("/cash/").status_code, 200)
+
+    def _workbook(self):
+        import datetime
+        import io
+        from openpyxl import Workbook
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "tout"
+        ws.append([None, None, "X", None, None, None, -1700, 0, 2200, 500, 0])
+        ws.append([])
+        ws.append([])
+        ws.append(["Numero", None, "Date", None, None, "Libellé", "Cpte", "Credit", "Debit", "Retrait", "Versmt B", "Solde"])
+        ws.append([1, None, datetime.datetime(2026, 7, 28), None, None, "الدخل اليومي من الأوصال", 5501, 0])
+        ws.append([2, None, datetime.datetime(2026, 7, 28), None, "ملاحظة", "طباشير", 6062, 0, 1200])
+        ws.append([3, None, None, None, None, "مصاريف", 6999, 0, 1000])
+        ws.append([4, None, datetime.datetime(2026, 7, 29), None, None, "سحب", 4605, 0, None, 500])
+        lc = wb.create_sheet("ListeCaisse")
+        lc.append([6062, "طباشير"])
+        lc.append([6999, "مصاريف مختلفة"])
+        lc.append([4605, "سحب من ودائع"])
+        lc.append([5501, "الدخل اليومي من الأوصال"])
+        buf = io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+        buf.name = "caisse.xlsx"
+        return buf
+
+    def test_import_preview_then_confirm_replaces_imported_only(self):
+        from .models import CashAccount, CashEntry
+        manual = CashEntry.objects.create(date=self.d(2026, 12, 1), account=self.exp, kind="out", amount=50)
+        r = self.client.post("/cash/import/", {"action": "upload", "file": self._workbook()})
+        self.assertEqual(r.status_code, 302)
+        prev = self.client.session["cash_import"]
+        self.assertEqual(len(prev["entries"]), 3)
+        self.assertEqual(prev["skipped_receipts"], 1)
+        self.assertEqual(prev["totals"]["out"], 2200)
+        r = self.client.get("/cash/import/")
+        self.assertContains(r, "متطابق")
+        self.assertEqual(CashEntry.objects.count(), 1)  # لا شيء قبل الاعتماد
+        self.client.post("/cash/import/", {"action": "confirm"})
+        self.assertEqual(CashEntry.objects.filter(imported=True).count(), 3)
+        row = CashEntry.objects.get(account__code="6999")
+        self.assertEqual(row.date, self.d(2026, 7, 28))  # تاريخ فارغ = تاريخ السطر السابق
+        self.assertEqual(CashEntry.objects.get(account__code="4605").kind, "wd")
+        self.assertEqual(CashAccount.objects.get(code="4605").default_kind, "wd")
+        self.assertEqual(CashEntry.objects.get(account__code="6062", imported=True).note, "ملاحظة")
+        # إعادة الاستيراد تحل محل المستورد فقط
+        self.client.post("/cash/import/", {"action": "upload", "file": self._workbook()})
+        self.client.post("/cash/import/", {"action": "confirm"})
+        self.assertEqual(CashEntry.objects.filter(imported=True).count(), 3)
+        self.assertTrue(CashEntry.objects.filter(pk=manual.pk).exists())
+
+    def test_encrypted_file_needs_password(self):
+        from .cash import ImportError_, open_workbook
+        with self.assertRaises(ImportError_):
+            open_workbook(b"\xd0\xcf\x11\xe0" + b"0" * 100, "")
+
+    def test_report_and_exports(self):
+        from .models import CashEntry
+        CashEntry.objects.create(date=self.d(2026, 10, 2), account=self.exp, kind="out", amount=1500)
+        r = self.client.get("/cash/report/?from=2026-10-01&to=2026-11-30")
+        self.assertEqual(r.context["months"][0]["balance"], 21500)
+        self.assertEqual(r.context["months"][1]["balance"], 21500)
+        for url in ("/cash/report/?export=xlsx", "/cash/?export=xlsx", "/cash/accounts/"):
+            self.assertEqual(self.client.get(url).status_code, 200)

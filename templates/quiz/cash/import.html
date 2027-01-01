@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% load cash_extras evening_extras %}
+{% block title %}استيراد ملف الصندوق{% endblock %}
+{% block head %}{% include "quiz/cash/_style.html" %}{% endblock %}
+{% block content %}
+<div class="page-head"><h1>📥 استيراد ملف الصندوق (Excel)</h1></div>
+{% include "quiz/cash/_nav.html" %}
+{% if not preview %}
+<div class="card">
+  <p>ارفع ملف الصندوق كما هو. يقرأ التطبيق منه <b>اليومية</b> (المصاريف، المداخيل الأخرى، السحب من البنك، الإيداع فيه) و<b>دليل الحسابات</b>.
+  أسطر «الدخل اليومي من الأوصال» (5501) لا تُستورد، لأن التطبيق يحسبها من الوصولات المسجلة فيه.</p>
+  <p class="muted">بعد الرفع تظهر معاينة للتأكد، ولا يُحفظ شيء قبل الضغط على «اعتماد».
+  {% if imported_count %}<br>⚠️ يوجد الآن {{ imported_count }} سطراً مستورداً من قبل: الاستيراد الجديد يحل محلها. الأسطر التي سجلتها في التطبيق ({{ manual_count }}) تبقى كما هي.{% endif %}</p>
+  <form method="post" enctype="multipart/form-data" class="entry-form">{% csrf_token %}<input type="hidden" name="action" value="upload">
+    <label>الملف<input type="file" name="file" accept=".xlsx" required></label>
+    <label>كلمة المرور (إن كان الملف محمياً)<input type="password" name="password" autocomplete="off"></label>
+    <button class="btn primary">رفع ومعاينة</button>
+  </form>
+</div>
+{% else %}
+<div class="card">
+  <h3 style="margin-top:0">معاينة: {{ preview.filename }} (ورقة «{{ preview.sheet }}»)</h3>
+  <p>{{ preview.entries|length }} سطراً من <span dir="ltr">{{ preview.first }}</span> إلى <span dir="ltr">{{ preview.last }}</span>،
+    و{{ preview.accounts|length }} حساباً في الدليل{% if new_accounts %} ({{ new_accounts|length }} جديداً){% endif %}.
+    تُرك {{ preview.skipped_receipts }} سطراً من «الدخل اليومي من الأوصال»{% if preview.receipts_credit %} (مجموعها في الملف {{ preview.receipts_credit|money }}){% endif %}.
+    {% if preview.no_code %}<br>⚠️ {{ preview.no_code }} سطراً فيها مبلغ بلا رمز حساب، فلم تُقرأ.{% endif %}</p>
+  <table class="table"><thead><tr><th>المقارنة</th><th>ما قرأه التطبيق</th><th>مجموع الملف نفسه</th><th></th></tr></thead><tbody>
+    {% for label, mine, theirs in checks %}<tr><td>{{ label }}</td><td class="money">{{ mine|money }}</td><td class="money">{{ theirs|money }}</td>
+      <td>{% if theirs is None %}—{% elif mine == theirs %}✅ متطابق{% else %}⚠️ مختلف{% endif %}</td></tr>{% endfor %}
+  </tbody></table>
+  <h4>أول الأسطر</h4>
+  <table class="table"><thead><tr><th>التاريخ</th><th>الرمز</th><th>النوع</th><th>المبلغ</th><th>ملاحظة</th></tr></thead><tbody>
+    {% for d, code, kind, amt, note in sample %}<tr><td dir="ltr">{{ d }}</td><td>{{ code }}</td><td>{{ kind_labels|get_item:kind }}</td><td class="money">{{ amt|money }}</td><td>{{ note }}</td></tr>{% endfor %}
+  </tbody></table>
+  <form method="post" class="inline-form">{% csrf_token %}
+    <button class="btn primary" name="action" value="confirm">✅ اعتماد الاستيراد</button>
+    <button class="btn" name="action" value="cancel">إلغاء</button>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% load cash_extras %}
+{% block title %}الصندوق{% endblock %}
+{% block head %}{% include "quiz/cash/_style.html" %}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>🧰 الصندوق</h1>
+  <small class="muted d-block">من <span dir="ltr">{{ start|date:"d/m/Y" }}</span> إلى <span dir="ltr">{{ end|date:"d/m/Y" }}</span>
+    · وصولات {% if settings.include_morning %}الصباح{% endif %}{% if settings.include_morning and settings.include_evening %} و{% endif %}{% if settings.include_evening %}المساء{% endif %} تدخل وحدها{% if settings.receipts_from %} ابتداءً من <span dir="ltr">{{ settings.receipts_from|date:"d/m/Y" }}</span>{% endif %}</small>
+  <div class="actions no-print">
+    <a class="btn" href="?{{ request.GET.urlencode }}&export=xlsx">⬇️ تنزيل Excel</a>
+    <button class="btn" type="button" onclick="window.print()">🖨️ سحب</button>
+  </div>
+</div>
+{% include "quiz/cash/_nav.html" %}
+
+{% if not has_entries %}
+<div class="card" style="background:#fff8e8">لا توجد حركات بعد. ابدأ بـ <a href="{% url 'cash_import' %}">استيراد ملف الصندوق</a> مرة واحدة، ثم سجّل كل مصروف جديد هنا.</div>
+{% endif %}
+
+<div class="cash-cards">
+  <div class="c"><small>الرصيد في بداية الفترة</small><b class="money {% if s.opening < 0 %}neg{% endif %}">{{ s.opening|money }}</b></div>
+  <div class="c plus"><small>وصولات الصباح</small><b class="money">{{ s.morning|money }}</b></div>
+  <div class="c plus"><small>وصولات المساء</small><b class="money">{{ s.evening|money }}</b></div>
+  <div class="c plus"><small>مداخيل أخرى</small><b class="money">{{ s.other_in|money }}</b></div>
+  <div class="c plus"><small>سحب من البنك (دخل الصندوق)</small><b class="money">{{ s.withdrawals|money }}</b></div>
+  <div class="c minus"><small>المصاريف</small><b class="money">{{ s.out|money }}</b></div>
+  <div class="c minus"><small>إيداع في البنك (خرج من الصندوق)</small><b class="money">{{ s.deposits|money }}</b></div>
+  <div class="c bal"><small>الرصيد في آخر الفترة (ما يجب أن يكون في الصندوق)</small><b class="money {% if s.closing < 0 %}neg{% endif %}">{{ s.closing|money }}</b></div>
+</div>
+
+<div class="card no-print">
+  <h3 style="margin-top:0">➕ تسجيل حركة جديدة</h3>
+  {% if form.errors %}<div class="msg error">{{ form.errors }}</div>{% endif %}
+  <form method="post" class="entry-form">{% csrf_token %}
+    <label>التاريخ{{ form.date }}</label>
+    <label class="wide">الحساب (اكتب الرمز أو الاسم)
+      <input type="text" name="account_code" list="cash-accounts" required value="{{ form.account_code.value|default:'' }}" id="acc-input" autocomplete="off">
+    </label>
+    <label>النوع{{ form.kind }}</label>
+    <label>المبلغ<input type="number" name="amount" min="1" required value="{{ form.amount.value|default:'' }}" style="width:8rem"></label>
+    <label class="wide">ملاحظة (اختيارية){{ form.note }}</label>
+    <button class="btn primary">تسجيل</button>
+  </form>
+  <datalist id="cash-accounts">{% for a in accounts %}<option value="{{ a.code }} — {{ a.name }}">{% endfor %}</datalist>
+  {{ kind_defaults|json_script:"kind-defaults" }}
+</div>
+
+<form method="get" class="card inline-form no-print" style="align-items:end;flex-wrap:wrap">
+  <label>من<input type="date" name="from" value="{{ start|date:'Y-m-d' }}"></label>
+  <label>إلى<input type="date" name="to" value="{{ end|date:'Y-m-d' }}"></label>
+  <label>حساب واحد
+    <select name="account"><option value="">كل الحسابات</option>
+      {% for a in all_accounts %}<option value="{{ a.code }}" {% if account and account.code == a.code %}selected{% endif %}>{{ a.code }} — {{ a.name }}</option>{% endfor %}
+    </select></label>
+  <label>بحث<input type="search" name="q" value="{{ q }}" placeholder="كلمة من الملاحظة أو الاسم"></label>
+  <button class="btn primary">عرض</button>
+  {% if filtered %}<a class="btn" href="?from={{ start|date:'Y-m-d' }}&to={{ end|date:'Y-m-d' }}">إلغاء التصفية</a>{% endif %}
+</form>
+{% if filtered %}<p class="muted">عند اختيار حساب أو بحث لا يظهر الرصيد بعد كل سطر، ولا أسطر الوصولات.</p>{% endif %}
+
+<div class="table-wrap"><table class="table">
+  <thead><tr><th>التاريخ</th><th>الرمز</th><th>الحساب</th><th>ملاحظة</th><th>يدخل</th><th>يخرج</th>{% if not filtered %}<th>الرصيد</th>{% endif %}<th class="no-print"></th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    {% if r.receipts %}
+    <tr class="rec-row"><td dir="ltr">{{ r.date|date:"d/m/Y" }}</td><td>5501</td><td><b>الدخل اليومي من الأوصال</b></td>
+      <td class="muted">صباح {{ r.morning|money }} · مساء {{ r.evening|money }}</td>
+      <td class="money">{{ r.amount|money }}</td><td></td><td class="money {% if r.balance < 0 %}neg{% endif %}">{{ r.balance|money }}</td><td class="no-print"></td></tr>
+    {% else %}{% with e=r.entry %}
+    <tr class="k-{{ e.kind }}"><td dir="ltr">{{ r.date|date:"d/m/Y" }}</td><td>{{ e.account.code }}</td><td>{{ e.account.name }}{% if e.kind == 'wd' or e.kind == 'dep' %} <small class="muted">({{ e.get_kind_display }})</small>{% endif %}</td>
+      <td>{{ e.note }}</td>
+      <td class="money">{% if e.signed > 0 %}{{ e.amount|money }}{% endif %}</td>
+      <td class="money">{% if e.signed < 0 %}{{ e.amount|money }}{% endif %}</td>
+      {% if not filtered %}<td class="money {% if r.balance < 0 %}neg{% endif %}">{{ r.balance|money }}</td>{% endif %}
+      <td class="no-print"><a class="btn small" href="{% url 'cash_entry_edit' e.id %}?next={{ request.get_full_path|urlencode }}">✏️</a></td></tr>
+    {% endwith %}{% endif %}
+  {% empty %}<tr><td colspan="8" class="muted">لا حركات في هذه الفترة.</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+<script>
+(function(){
+  var d=JSON.parse(document.getElementById('kind-defaults').textContent), inp=document.getElementById('acc-input'), kind=document.querySelector('select[name=kind]');
+  if(!inp||!kind) return;
+  inp.addEventListener('change',function(){var c=inp.value.split('—')[0].trim(); if(d[c]) kind.value=d[c];});
+})();
+</script>
+{% endblock %}
