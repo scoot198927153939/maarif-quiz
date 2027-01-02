@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}نتائجي وأوراقي{% include "quiz/grades/_print_paper.html" %}
+{% endblock %}
+{% block content %}
+<h1>📄 نتائجي وأوراقي المصحّحة</h1>
+{% for b in blocks %}
+  <h2>{{ b.assessment.name }}</h2>
+  <table class="table" style="max-width:900px">
+    <thead><tr><th>المادة</th><th>النقطة / {{ max }}</th><th>ملاحظة الأستاذ</th><th>الورقة</th></tr></thead>
+    <tbody>
+    {% for r in b.rows %}
+      <tr>
+        <td><b>{{ r.subject_name }}</b></td>
+        <td style="text-align:center">{% if r.score is not None %}<b>{{ r.score }}</b>{% else %}—{% endif %}</td>
+        <td>{{ r.note|default:"" }}</td>
+        <td>{% if r.paper %}<a class="btn small" href="{% url 'paper_file' r.paper.id %}" target="_blank">👁️ عرض</a>
+            <button type="button" class="btn small" onclick="printPaper('{% url 'paper_file' r.paper.id %}')">🖨️ سحب</button>
+            <a class="btn small" href="{% url 'paper_file' r.paper.id %}?download=1">⬇️ تنزيل</a>{% else %}<span class="muted">—</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+{% empty %}
+  <p class="card muted">لا توجد أوراق مصحّحة بعد.</p>
+{% endfor %}
+{% include "quiz/grades/_print_paper.html" %}
+{% endblock %}

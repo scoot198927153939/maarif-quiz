@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}معاينة · {{ subject_name }} · {{ assessment.name }}{% endblock %}
+{% block head %}
+<style>
+  .pv tr.ok td { background:#eef8f2; }
+  .pv tr.warn td { background:#fff6e0; }
+  .pv tr.bad td { background:#fde2df; }
+  .pv .prob { color:#b42318; font-size:.88rem; display:block; }
+  .pv .sug { font-size:.88rem; color:#1f4f8f; }
+  .pv input.mat { width:90px; text-align:center; }
+  .pv-save { position:sticky; bottom:0; background:#f4f6f5; border-top:1px solid #cfd8d5; padding:.8rem 0; text-align:center; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-head"><h1>👁️ معاينة: {{ subject_name }} · {{ assessment.name }}</h1>
+  <div class="actions"><a class="btn" href="{% url 'papers_import' %}">✖ إلغاء</a></div>
+</div>
+<p class="card">✅ مطابق: <b>{{ n_ok }}</b> · ⚠️ للتحقق: <b>{{ n_warn }}</b> · ❌ بلا تلميذ: <b>{{ n_bad }}</b> · ملفات PDF: <b>{{ n_pdf }}</b><br>
+  <span class="muted">المطابق مختار تلقائيا. السطور الأخرى غير مختارة: صحّح رقم القيد إن لزم ثم اخترها، أو اتركها. النقطة الموجودة من قبل لا تتغير إلا إذا اخترت السطر.</span></p>
+<form method="post">
+  {% csrf_token %}
+  <input type="hidden" name="step" value="apply"><input type="hidden" name="token" value="{{ token }}">
+  <table class="table pv">
+    <thead><tr><th>حفظ</th><th>في الملف</th><th>رقم القيد</th><th>التلميذ في الموقع</th><th>النقطة</th><th>الورقة</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr class="{{ r.status }}">
+        <td><input type="checkbox" name="row" value="{{ r.key }}" {% if r.checked %}checked{% endif %}></td>
+        <td>{{ r.name|default:"—" }}<br><span class="muted">{{ r.source }}</span></td>
+        <td><input class="mat" name="mat_{{ r.key }}" value="{{ r.matricule }}" dir="ltr"></td>
+        <td>{% if r.student %}<b>{{ r.student.name }}</b> <span dir="ltr">{{ r.student.section }}</span>{% if r.name %} · تشابه {{ r.similarity }}%{% endif %}{% else %}—{% endif %}
+          {% for p in r.problems %}<span class="prob">⚠️ {{ p }}</span>{% endfor %}
+          {% if r.suggestion %}<span class="sug">اقتراح بالاسم: {{ r.suggestion.name }} · <span dir="ltr">{{ r.suggestion.matricule }} {{ r.suggestion.section }}</span></span>{% endif %}</td>
+        <td><b>{{ r.score|default:"—" }}</b>{% if r.note %}<br><span class="muted" style="font-size:.85rem">{{ r.note|truncatechars:80 }}</span>{% endif %}</td>
+        <td dir="ltr" style="font-size:.85rem">{{ r.pdf|default:"—" }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <div class="pv-save"><button class="btn primary">💾 حفظ السطور المختارة</button></div>
+</form>
+{% endblock %}

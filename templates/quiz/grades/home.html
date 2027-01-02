@@ -15,7 +15,7 @@
 {% endblock %}
 {% block content %}
 <div class="page-head"><h1>📝 الاختبارات والامتحانات</h1>
-  {% if assessment %}<div class="actions"><a class="btn primary" href="{% url 'grades_print' %}?a={{ assessment.id }}" target="_blank">🖨️ سحب أوراق نتائج {{ assessment.name }} لكل الأقسام</a></div>{% endif %}
+  {% if assessment %}<div class="actions">{% if user.is_admin_role %}<a class="btn" href="{% url 'papers_import' %}">📄 رفع النتائج والأوراق المصحّحة</a>{% endif %}<a class="btn primary" href="{% url 'grades_print' %}?a={{ assessment.id }}" target="_blank">🖨️ سحب أوراق نتائج {{ assessment.name }} لكل الأقسام</a></div>{% endif %}
 </div>
 {% include "quiz/grades/_assessments.html" %}
 {% if not assessment %}<p class="card">لا يوجد اختبار بعد.</p>{% endif %}

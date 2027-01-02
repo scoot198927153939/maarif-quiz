@@ -1,6 +1,7 @@
 import datetime
 import io
 import json
+from decimal import Decimal
 
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -2504,3 +2505,104 @@ class CashBoxTests(TestCase):
         self.assertEqual(r.context["months"][1]["balance"], 21500)
         for url in ("/cash/report/?export=xlsx", "/cash/?export=xlsx", "/cash/accounts/"):
             self.assertEqual(self.client.get(url).status_code, 200)
+
+
+@override_settings(PRIVATE_MEDIA_ROOT="/tmp/claude-0/test-private")
+class ExamPaperTests(TestCase):
+    def setUp(self):
+        from .models import Section
+        self.sec = Section.objects.get(code="7SN1")
+        self.admin = User.objects.create_user("boss", password="x", role=User.ADMIN)
+        self.a = User.objects.create_user("a", password="x", role=User.STUDENT, section=self.sec,
+                                          matricule="9101", full_name="سالم بابا")
+        self.b = User.objects.create_user("b", password="x", role=User.STUDENT, section=self.sec,
+                                          matricule="9102", full_name="ليلى عمر")
+        self.c = User.objects.create_user("c", password="x", role=User.STUDENT, section=self.sec,
+                                          matricule="9103", full_name="فاطمة محمد")
+
+    def marks(self, rows):
+        from openpyxl import Workbook
+        wb = Workbook()
+        ws = wb.active
+        ws.append(["Titre"])
+        ws.append(["رقم القيد", "الاسم", "النقطة", "ملاحظة", "الملف"])
+        for r in rows:
+            ws.append(r)
+        buf = io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+        buf.name = "notes.xlsx"
+        return buf
+
+    def pdf(self, name):
+        buf = io.BytesIO(b"%PDF-1.4 test " + name.encode())
+        buf.name = name
+        return buf
+
+    def test_name_similarity_across_scripts(self):
+        from .papers import name_similarity
+        self.assertGreaterEqual(name_similarity("Salem Baba", "سالم بابا"), 0.75)
+        self.assertGreaterEqual(name_similarity("Mohamed Lemine Ahmed", "محمد الأمين احمد"), 0.75)
+        self.assertLess(name_similarity("Leila Omar", "فاطمة محمد"), 0.5)
+
+    def test_preview_then_apply_and_student_access(self):
+        from .models import ExamPaper, Grade, GradeAssessment
+        a = GradeAssessment.objects.get(name="امتحان الفصل الأول")
+        self.client.login(username="boss", password="x")
+        r = self.client.post(reverse("papers_import"), {
+            "assessment": a.id, "subject": "MATH",
+            "marks": self.marks([["9101", "Salem Baba", 17.5, "Bravo", "Salem9101MA.pdf"],
+                                 ["9102", "Vatimetou Mohamed", 12, "", ""],
+                                 ["", "Ahmed Zein", 3, "", ""]]),
+            "pdfs": [self.pdf("Salem9101MA.pdf"), self.pdf("9102 - Leila Omar.pdf")],
+        })
+        self.assertContains(r, "الاسم لا يطابق صاحب رقم القيد")
+        rows = {x["name"]: x for x in r.context["rows"]}
+        self.assertEqual(rows["Salem Baba"]["status"], "ok")
+        self.assertTrue(rows["Salem Baba"]["checked"])
+        self.assertFalse(rows["Vatimetou Mohamed"]["checked"])
+        self.assertEqual(rows["Vatimetou Mohamed"]["suggestion"]["matricule"], "9103")
+        self.assertEqual(rows["Ahmed Zein"]["status"], "bad")
+        # الملف «9102 - Leila Omar» يُربط بالسطر 9102 لأنه الوحيد برقمه
+        self.assertEqual(rows["Vatimetou Mohamed"]["pdf"], "9102 - Leila Omar.pdf")
+        token = r.context["token"]
+        fk = rows["Vatimetou Mohamed"]["key"]
+        r = self.client.post(reverse("papers_import"), {
+            "step": "apply", "token": token, "row": [rows["Salem Baba"]["key"], fk], f"mat_{fk}": "9103"})
+        self.assertRedirects(r, reverse("papers_import"))
+        self.assertEqual(Grade.objects.get(student=self.a, assessment=a, subject="MATH").score, Decimal("17.5"))
+        self.assertEqual(Grade.objects.get(student=self.c, assessment=a, subject="MATH").score, 12)
+        self.assertFalse(Grade.objects.filter(student=self.b).exists())
+        paper = ExamPaper.objects.get(student=self.a)
+        self.client.login(username="a", password="x")
+        page = self.client.get(reverse("my_papers"))
+        self.assertContains(page, "امتحان الفصل الأول")
+        self.assertContains(page, "17.5")
+        f = self.client.get(reverse("paper_file", args=[paper.id]) + "?download=1")
+        self.assertEqual(f["Content-Type"], "application/pdf")
+        self.assertIn("attachment", f["Content-Disposition"])
+        self.assertTrue(b"".join(f.streaming_content).startswith(b"%PDF"))
+        # تلميذ آخر لا يرى ورقة غيره
+        self.client.login(username="b", password="x")
+        self.assertEqual(self.client.get(reverse("paper_file", args=[paper.id])).status_code, 403)
+        self.assertNotContains(self.client.get(reverse("my_papers")), "17.5")
+        # الأستاذ يرى الرابط في جدول النقاط
+        self.client.login(username="boss", password="x")
+        r = self.client.get(reverse("grades_entry", args=[self.sec.id, a.id, "MATH"]))
+        self.assertContains(r, reverse("paper_file", args=[paper.id]))
+
+    def test_zip_with_marks_inside(self):
+        import zipfile
+        from .models import GradeAssessment
+        a = GradeAssessment.objects.get(name="امتحان الفصل الأول")
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("marks.xlsx", self.marks([["9101", "Salem Baba", 17.5, "", "9101 - Salem.pdf"]]).getvalue())
+            z.writestr("9101 - Salem.pdf", b"%PDF-1.4 x")
+        buf.seek(0)
+        buf.name = "MATH_7SN.zip"
+        self.client.login(username="boss", password="x")
+        r = self.client.post(reverse("papers_import"), {"assessment": a.id, "subject": "MATH", "pdfs": [buf]})
+        rows = r.context["rows"]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0]["status"], rows[0]["pdf"], rows[0]["score"]), ("ok", "9101 - Salem.pdf", "17.5"))

@@ -54,7 +54,7 @@
       <tr class="{% if r.grade %}saved{% endif %}{% if r.error %} err{% endif %}" data-id="{{ r.student.id }}">
         <td class="num">{{ forloop.counter }}</td>
         <td class="mat">{{ r.student.matricule|default:"—" }}</td>
-        <td class="name">{{ r.student.full_name|default:r.student.username }}</td>
+        <td class="name">{{ r.student.full_name|default:r.student.username }}{% if r.paper %} <a class="no-print" href="{% url 'paper_file' r.paper.id %}" target="_blank" title="الورقة المصحّحة">📄</a>{% endif %}</td>
         <td class="sc">
           <input class="score" type="text" inputmode="decimal" name="s_{{ r.student.id }}" value="{{ r.score }}" autocomplete="off" {% if r.locked %}disabled{% endif %}>
           {% if r.error %}<span class="msg">{{ r.error }}</span>{% endif %}

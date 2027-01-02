@@ -24,6 +24,13 @@
 </table></div>
 
 {% if attempts %}
+{% if paper_blocks %}<h2>📄 الأوراق المصحّحة</h2>
+{% for b in paper_blocks %}
+<table class="table"><thead><tr><th colspan="3">{{ b.assessment.name }}</th></tr></thead><tbody>
+{% for r in b.rows %}{% if r.paper %}<tr><td>{{ r.subject_name }}</td><td>{% if r.score is not None %}{{ r.score }} / 20{% endif %}</td>
+<td><a class="btn small" href="{% url 'paper_file' r.paper.id %}" target="_blank">👁️ عرض</a> <button type="button" class="btn small" onclick="printPaper('{% url 'paper_file' r.paper.id %}')">🖨️ سحب</button> <a class="btn small" href="{% url 'paper_file' r.paper.id %}?download=1">⬇️ تنزيل</a></td></tr>{% endif %}{% endfor %}
+</tbody></table>
+{% endfor %}{% endif %}
 <h2>💻 الامتحانات على الموقع</h2>
 <div class="table-wrap"><table class="table">
   <thead><tr><th>الامتحان</th><th>المادة</th><th>النقطة</th><th>التاريخ</th></tr></thead>
@@ -49,4 +56,5 @@
 {% for n in notes %}
   <div class="card"><small class="muted">{{ n.date|date:"Y-m-d" }}</small><div>{{ n.text|linebreaksbr }}</div></div>
 {% empty %}<p class="card muted">لا توجد ملاحظات.</p>{% endfor %}
+{% include "quiz/grades/_print_paper.html" %}
 {% endblock %}
