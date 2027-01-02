@@ -1,0 +1,17 @@
+<script>
+// «سحب» = طباعة الورقة مباشرة؛ إذا منع المتصفح ذلك (بعض الهواتف) تُفتح الورقة لطباعتها من هناك
+function printPaper(url) {
+  var old = document.getElementById("paper-print-frame");
+  if (old) old.remove();
+  var f = document.createElement("iframe");
+  f.id = "paper-print-frame";
+  f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
+  f.onload = function () {
+    try { f.contentWindow.focus(); f.contentWindow.print(); }
+    catch (e) { window.open(url, "_blank"); }
+  };
+  if (/Android|iPhone|iPad/i.test(navigator.userAgent)) { window.open(url, "_blank"); return; }
+  f.src = url;
+  document.body.appendChild(f);
+}
+</script>
