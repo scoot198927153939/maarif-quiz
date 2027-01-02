@@ -12,7 +12,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
 from .models import (
-    GRADE_MAX, GRADE_SUBJECT_NAMES, STUDENT_ORDER, Grade, GradeAssessment, Section, User, grade_subjects,
+    GRADE_MAX, GRADE_SUBJECT_NAMES, STUDENT_ORDER, ExamPaper, Grade, GradeAssessment, Section, User, grade_subjects,
 )
 from .excel import HEADER_FILL, HEADER_FONT
 from .views import admin_required, role_required, xlsx_response
@@ -138,12 +138,14 @@ def grades_entry(request, section_id, assessment_id, subject):
                 saved += 1
             messages.success(request, f"تم حفظ نتائج {subjects[subject]} · {assessment} · {section} ({saved} تلميذ).")
             return redirect("grades_entry", section_id=section.id, assessment_id=assessment.id, subject=subject)
+    papers = {p.student_id: p for p in ExamPaper.objects.filter(assessment=assessment, subject=subject,
+                                                                   student__in=students)}
     rows = []
     for st in students:
         g = existing.get(st.id)
         p = posted.get(st.id)
         rows.append({
-            "student": st, "grade": g, "error": errors.get(st.id),
+            "student": st, "grade": g, "error": errors.get(st.id), "paper": papers.get(st.id),
             "score": p["score"] if p else (_fmt(g.score) if g else ""),
             "note": p["note"] if p else (g.note if g else ""),
             "locked": bool(g) and not p,  # المحفوظ يُعرض مقفلاً حتى يُضغط «تعديل»

@@ -9,3 +9,4 @@ backups/
 tmp/
 public/
 *.log
+private_media/

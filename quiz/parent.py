@@ -7,6 +7,7 @@ from .attendance import MONTHS, _counts, _day_label
 from .models import (
     ABSENT, LATE, SESSION_TIMES, STUDENT_ORDER, Attempt, Grade, GradeAssessment, Guardian, User, grade_subjects,
 )
+from .papers import student_papers
 from .views import role_required
 
 guardian_required = role_required("guardian")
@@ -71,5 +72,5 @@ def parent_child(request, student_id):
         "events": events, "totals": _counts(student.attendance.all()),
         "month_totals": _counts(student.attendance.filter(date__gte=month_start)),
         "month_label": f"{MONTHS[month_start.month - 1]} {month_start.year}",
-        "notes": student.notes.all(), "siblings": [s for s in _children(g) if s.pk != student.pk],
+        "notes": student.notes.all(), "paper_blocks": student_papers(student), "siblings": [s for s in _children(g) if s.pk != student.pk],
     })

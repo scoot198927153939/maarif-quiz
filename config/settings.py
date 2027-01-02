@@ -146,6 +146,10 @@ STATICFILES_DIRS = [BASE_DIR / 'static']
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
+# أوراق التلاميذ المصحّحة: خارج media حتى لا تُفتح برابط مباشر
+PRIVATE_MEDIA_ROOT = BASE_DIR / 'private_media'
+# رفع أوراق قسم كامل دفعة واحدة
+DATA_UPLOAD_MAX_NUMBER_FILES = 600
 
 AUTH_USER_MODEL = 'quiz.User'
 LOGIN_URL = 'login'

@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}رفع النتائج والأوراق المصحّحة{% endblock %}
+{% block content %}
+<div class="page-head"><h1>📄 رفع النتائج والأوراق المصحّحة</h1>
+  <div class="actions"><a class="btn" href="{% url 'grades_home' %}">→ الاختبارات والامتحانات</a></div>
+</div>
+<form method="post" enctype="multipart/form-data" class="card" style="max-width:760px">
+  {% csrf_token %}
+  <p><label>الاختبار<br>
+    <select name="assessment" required>
+      {% for a in assessments %}<option value="{{ a.id }}" {% if a == default %}selected{% endif %}>{{ a.name }}</option>{% endfor %}
+    </select></label></p>
+  <p><label>المادة<br>
+    <select name="subject" required>
+      {% for c, n in subjects %}<option value="{{ c }}">{{ n }}</option>{% endfor %}
+    </select></label></p>
+  <p><label>لائحة النقاط (Excel)<br><input type="file" name="marks" accept=".xlsx"></label><br>
+    <span class="muted">الأعمدة: رقم القيد، الاسم، النقطة (من 20)، ملاحظة، الملف (اختياري: اسم ملف PDF الخاص بالتلميذ).</span></p>
+  <p><label>الأوراق المصحّحة (ملفات PDF أو ملف ZIP، ويمكن أن يحتوي ZIP على لائحة النقاط أيضا)<br><input type="file" name="pdfs" accept=".pdf,.zip" multiple></label><br>
+    <span class="muted">يبدأ اسم كل ملف برقم القيد، مثل «1234 - Ahmed Salem.pdf»، إلا إذا ذُكر اسمه في عمود «الملف».</span></p>
+  <p class="muted">لا يُحفظ شيء الآن: ستظهر معاينة تربط كل سطر بالتلميذ صاحب رقم القيد وتقارن الاسم، ثم تختار ما يُحفظ.</p>
+  <button class="btn primary">👁️ معاينة قبل الحفظ</button>
+</form>
+{% if recent %}
+<h2>الأوراق المرفوعة</h2>
+<table class="table" style="max-width:760px">
+  <thead><tr><th>الاختبار</th><th>المادة</th><th>عدد الأوراق</th></tr></thead>
+  <tbody>{% for r in recent %}<tr><td>{{ r.assessment__name }}</td><td>{{ r.subject }}</td><td>{{ r.n }}</td></tr>{% endfor %}</tbody>
+</table>
+{% endif %}
+{% endblock %}

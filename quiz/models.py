@@ -1070,6 +1070,42 @@ class Grade(models.Model):
         verbose_name_plural = "النقاط"
 
 
+def private_storage():
+    """ملفات خاصة لا تُخدم من /media/: لا تصل إلا عبر صفحة تتحقق من صاحب الملف."""
+    from django.conf import settings
+    from django.core.files.storage import FileSystemStorage
+    return FileSystemStorage(location=settings.PRIVATE_MEDIA_ROOT)
+
+
+def _paper_path(instance, filename):
+    import uuid
+    return f"papers/{instance.assessment_id}/{instance.subject}/{uuid.uuid4().hex}.pdf"
+
+
+class ExamPaper(models.Model):
+    """ورقة التلميذ المصحّحة (PDF) لمادة في اختبار: يراها التلميذ ووكيله والإدارة فقط."""
+
+    assessment = models.ForeignKey(GradeAssessment, on_delete=models.CASCADE, related_name="papers",
+                                   verbose_name="الاختبار")
+    student = models.ForeignKey(User, on_delete=models.CASCADE, related_name="exam_papers", verbose_name="التلميذ")
+    subject = models.CharField("المادة", max_length=10)
+    file = models.FileField("الملف", upload_to=_paper_path, storage=private_storage)
+    original_name = models.CharField("اسم الملف الأصلي", max_length=255, blank=True)
+    size = models.PositiveIntegerField(default=0)
+    uploaded_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = [("assessment", "student", "subject")]
+        ordering = ["assessment__order", "subject"]
+        verbose_name = "ورقة امتحان"
+        verbose_name_plural = "أوراق الامتحانات"
+
+    @property
+    def subject_name(self):
+        return GRADE_SUBJECT_NAMES.get(self.subject, self.subject)
+
+
 # ---------------------------------------------------------------- الفيديوهات التعليمية
 
 YOUTUBE_ID = re.compile(r"(?:youtu\.be/|youtube\.com/(?:watch\?(?:.*&)?v=|embed/|shorts/|live/))([\w-]{11})")
